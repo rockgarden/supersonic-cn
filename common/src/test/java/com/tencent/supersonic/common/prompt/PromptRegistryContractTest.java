@@ -109,26 +109,24 @@ class PromptRegistryContractTest {
     }
 
     @Test
-    void enUsAndZhCnProfilesOverrideTargetedPromptsAndFallbackSparsely() {
+    void enUsAndZhCnProfilesProvideCompleteSuitesAndUnknownProfileFallsBackToDefault() {
         PromptRegistry registry = new PromptRegistry();
 
-        // en-us overrides
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("S2SQL_PARSER", "en-us").getSource());
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("SMALL_TALK", "en-us").getSource());
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("MODEL_SMART_SAVE", "en-us").getSource());
-        assertEquals(PromptSource.BUILTIN_PROFILE,
-                registry.get("DECOMPOSE_COVERAGE_SUFFIX", "en-us").getSource());
-        // en-us sparse fallback for already-English default
-        assertEquals(PromptSource.BUILTIN_DEFAULT, registry.get("REFINE_DATASET", "en-us").getSource());
-        assertEquals(PromptSource.BUILTIN_DEFAULT, registry.get("MEMORY_REVIEW", "en-us").getSource());
+        // Both en-us and zh-cn provide complete 27/27 suites
+        for (String profile : List.of("en-us", "zh-cn")) {
+            for (String id : ALL_MANAGED_PROMPT_IDS) {
+                PromptDefinition def = registry.get(id, profile);
+                assertEquals(PromptSource.BUILTIN_PROFILE, def.getSource(),
+                        "Expected " + profile + " BUILTIN_PROFILE for " + id);
+                assertEquals(profile, def.getProfile());
+            }
+        }
 
-        // zh-cn overrides
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("S2SQL_PARSER", "zh-cn").getSource());
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("DATA_INTERPRETER", "zh-cn").getSource());
-        assertEquals(PromptSource.BUILTIN_PROFILE, registry.get("BUILD_DATA_MODEL", "zh-cn").getSource());
-        // zh-cn sparse fallback for already-Chinese default
-        assertEquals(PromptSource.BUILTIN_DEFAULT, registry.get("INTENT_ANALYSIS", "zh-cn").getSource());
-        assertEquals(PromptSource.BUILTIN_DEFAULT, registry.get("SMALL_TALK", "zh-cn").getSource());
+        // Unconfigured profile falls back cleanly to BUILTIN_DEFAULT
+        assertEquals(PromptSource.BUILTIN_DEFAULT,
+                registry.get("S2SQL_PARSER", "ja-jp").getSource());
+        assertEquals(PromptRegistry.DEFAULT_PROFILE,
+                registry.get("S2SQL_PARSER", "ja-jp").getProfile());
     }
 
     @Test

@@ -76,7 +76,7 @@ flowchart LR
 
 ### 3. 目录结构与模板规范
 
-内置模板位于 `common/src/main/resources/prompts/`（共 **27 项托管模板、54 个 `.md` 文件**）：
+内置模板位于 `common/src/main/resources/prompts/`（共 **27 项托管模板、81 个 `.md` 文件**）：
 
 ```text
 common/src/main/resources/prompts/
@@ -112,9 +112,9 @@ common/src/main/resources/prompts/
 │   └── fragments/                            # 2 项动态拼装片段
 │       ├── decompose_coverage_suffix.md      # DECOMPOSE_COVERAGE_SUFFIX
 │       └── decompose_unsupported_suffix.md   # DECOMPOSE_UNSUPPORTED_SUFFIX
-└── profiles/                                 # 稀疏覆写（缺失自动回退 default/）
-    ├── zh-cn/                                # 9 项中文 Schema / 语义优化版
-    └── en-us/                                # 18 项英文 Schema / 语义优化版
+└── profiles/                                 # 语言/语义适配套件（缺失自动回退 default/）
+    ├── zh-cn/                                # 27 项完整中文 Schema / 语义套件
+    └── en-us/                                # 27 项完整英文 Schema / 语义套件
 ```
 
 **配套 Exemplar 稀疏回退**：`PromptRegistry#resolveProfiledResource` 接入 `ExemplarServiceImpl` 与 `LLMSemanticModeller`，按 `{externalDir}/exemplars/{stem}.{profile}.{ext}` → `{externalDir}/exemplars/{base}` → `classpath:{stem}.{profile}.{ext}` → `classpath:{base}` 顺序加载。
