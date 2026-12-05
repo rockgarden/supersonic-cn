@@ -20,6 +20,7 @@ import com.tencent.supersonic.chat.server.persistence.dataobject.DictDO;
 import com.tencent.supersonic.chat.server.pojo.ChatContext;
 import com.tencent.supersonic.chat.server.pojo.ExecuteContext;
 import com.tencent.supersonic.chat.server.pojo.ParseContext;
+import com.tencent.supersonic.chat.server.processor.execute.DataInterpretHelper;
 import com.tencent.supersonic.chat.server.processor.execute.DataInterpretProcessor;
 import com.tencent.supersonic.chat.server.processor.execute.ExecuteResultProcessor;
 import com.tencent.supersonic.chat.server.processor.parse.ParseResultProcessor;
@@ -269,14 +270,18 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                         queryResult.setDecompositionWarning((String) warning);
                     }
                 }
+                completeQueryColumnUnits(queryResult);
                 for (ExecuteResultProcessor processor : executeResultProcessors) {
                     if (processor.accept(executeContext)) {
                         processor.process(executeContext);
                     }
                 }
-                saveQueryResult(chatExecuteReq, queryResult);
+                try {
+                    saveQueryResult(chatExecuteReq, queryResult);
+                } finally {
+                    DataInterpretProcessor.markQuerySaved(chatExecuteReq.getQueryId());
+                }
             }
-            completeQueryColumnUnits(queryResult);
         }
         return queryResult;
     }
@@ -366,17 +371,30 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
     @Override
     public QueryResult getTextSummary(ChatExecuteReq chatExecuteReq) {
-        String text = DataInterpretProcessor.getTextSummary(chatExecuteReq.getQueryId());
-        if (StringUtils.isNotBlank(text)) {
+        DataInterpretHelper.StreamingSnapshot snapshot =
+                DataInterpretProcessor.getStreamingSnapshot(chatExecuteReq.getQueryId());
+        if (snapshot != null) {
             QueryResult res = new QueryResult();
-            res.setTextSummary(text);
             res.setQueryId(chatExecuteReq.getQueryId());
-            return res;
-        } else {
-            ChatQueryDO chatQueryDo = chatManageService.getChatQueryDO(chatExecuteReq.getQueryId());
-            QueryResult res = JSON.parseObject(chatQueryDo.getQueryResult(), QueryResult.class);
+            res.setTextSummary(snapshot.getTextSummary());
+            res.setInterpretStatus(snapshot.getInterpretStatus());
+            res.setInterpretRelevance(snapshot.getInterpretRelevance());
+            res.setInterpretWarning(snapshot.getInterpretWarning());
+            res.setInterpretStreaming(snapshot.isInProgress());
             return res;
         }
+        ChatQueryDO chatQueryDo = chatManageService.getChatQueryDO(chatExecuteReq.getQueryId());
+        if (chatQueryDo == null || StringUtils.isBlank(chatQueryDo.getQueryResult())) {
+            QueryResult empty = new QueryResult();
+            empty.setQueryId(chatExecuteReq.getQueryId());
+            empty.setInterpretStreaming(false);
+            return empty;
+        }
+        QueryResult res = JSON.parseObject(chatQueryDo.getQueryResult(), QueryResult.class);
+        if (res != null && res.getInterpretStreaming() == null) {
+            res.setInterpretStreaming(false);
+        }
+        return res;
     }
 
     @Override
@@ -1640,6 +1658,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
         executeContext.setResponse(queryResult);
         if (queryResult != null) {
+            completeQueryColumnUnits(queryResult);
             for (ExecuteResultProcessor processor : executeResultProcessors) {
                 if (processor.accept(executeContext)) {
                     processor.process(executeContext);
@@ -1647,7 +1666,6 @@ public class ChatQueryServiceImpl implements ChatQueryService {
             }
            // saveQueryResult(chatExecuteReq, queryResult);
         }
-        completeQueryColumnUnits(queryResult);
 
         return queryResult;
 

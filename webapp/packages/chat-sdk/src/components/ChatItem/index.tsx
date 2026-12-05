@@ -118,6 +118,20 @@ const ChatItem: React.FC<Props> = ({
   const [decompositionError, setDecompositionError] = useState('');
   const [decompositionWarning, setDecompositionWarning] = useState('');
   const [bizStatus, setBizStatus] = useState<BizStatusEnum>(BizStatusEnum.NONE);
+  const summaryPollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSummaryPollTimer = () => {
+    if (summaryPollTimerRef.current) {
+      clearTimeout(summaryPollTimerRef.current);
+      summaryPollTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearSummaryPollTimer();
+    };
+  }, []);
   const [agentIntro, setAgentIntro] = useState('');
   const [dataScopeIntro, setDataScopeIntro] = useState('');
   const resetState = () => {
@@ -205,18 +219,50 @@ const ChatItem: React.FC<Props> = ({
         isRefresh
       );
       const queryId = parseInfoValue.queryId; // 伪流式 大模型输出
-      if (queryId != undefined && res.data.queryState != 'INVALID') {
-        const getSummary = async (data: any, queryId: number) => {
-          const res2: any = await getExecuteSummary(queryId);
-          if (res2.data.queryMode == null) {
-            res2.data = { ...data, textSummary: res2.data.textSummary };
-            setData(res2.data);
-            setTimeout(() => getSummary(data, queryId), 500);
-          } else {
-            setData(res2.data);
+      clearSummaryPollTimer();
+      if (queryId != undefined && res.data.queryState != 'INVALID' && res.data.interpretStreaming) {
+        const MAX_POLL_ATTEMPTS = 120;
+        const getSummary = async (baseData: any, targetQueryId: number, attempt: number) => {
+          if (attempt >= MAX_POLL_ATTEMPTS) {
+            clearSummaryPollTimer();
+            return;
+          }
+          try {
+            const res2: any = await getExecuteSummary(targetQueryId);
+            const summaryPayload = res2?.data;
+            if (!summaryPayload) {
+              clearSummaryPollTimer();
+              return;
+            }
+            const merged =
+              summaryPayload.queryMode == null
+                ? {
+                    ...baseData,
+                    textSummary: summaryPayload.textSummary,
+                    interpretStatus: summaryPayload.interpretStatus ?? baseData.interpretStatus,
+                    interpretRelevance:
+                      summaryPayload.interpretRelevance ?? baseData.interpretRelevance,
+                    interpretWarning: summaryPayload.interpretWarning ?? baseData.interpretWarning,
+                    interpretStreaming: summaryPayload.interpretStreaming,
+                  }
+                : summaryPayload;
+            setData(merged);
+            const stillStreaming =
+              summaryPayload.interpretStreaming === true ||
+              (summaryPayload.interpretStreaming === undefined && summaryPayload.queryMode == null);
+            if (stillStreaming) {
+              summaryPollTimerRef.current = setTimeout(
+                () => getSummary(baseData, targetQueryId, attempt + 1),
+                500
+              );
+            } else {
+              clearSummaryPollTimer();
+            }
+          } catch {
+            clearSummaryPollTimer();
           }
         };
-        setTimeout(() => getSummary(res.data, queryId), 500);
+        summaryPollTimerRef.current = setTimeout(() => getSummary(res.data, queryId, 0), 500);
       }
     } catch (e) {
       const tip = SEARCH_EXCEPTION_TIP;

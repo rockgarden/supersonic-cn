@@ -26,6 +26,14 @@ public class QueryResult {
     private List<Map<String, Object>> queryResults;
     private String textResult;
     private String textSummary;
+    /** 结果数据解读校验状态: PASS / WARNING / MISMATCH */
+    private String interpretStatus;
+    /** 结果与用户提问的相关性: HIGH / PARTIAL / LOW */
+    private String interpretRelevance;
+    /** 结果解读校验偏差/风险提示 */
+    private String interpretWarning;
+    /** 结果解读是否正在流式生成中 */
+    private Boolean interpretStreaming;
     private Long queryTimeCost;
     private List<SchemaElement> recommendedDimensions;
     private List<DataSetSchema> similarDataSets;

@@ -104,6 +104,7 @@ public class SqlExecutor implements ChatQueryExecutor {
             if (!executeContext.getRequest().isDecompositionChild()) {
                 ChatContext chatCtx =
                         chatContextService.getOrCreateContext(executeContext.getRequest().getChatId());
+                executeContext.setPreviousChatContextParseInfo(chatCtx.getParseInfo());
                 chatCtx.setParseInfo(parseInfo);
                 chatContextService.updateContext(chatCtx);
             }

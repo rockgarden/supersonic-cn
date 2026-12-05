@@ -153,6 +153,10 @@ export type MsgDataType = {
   textResult: string;
   errorMsg: string;
   textSummary: string;
+  interpretStatus?: 'PASS' | 'WARNING' | 'MISMATCH' | string;
+  interpretRelevance?: 'HIGH' | 'PARTIAL' | 'LOW' | string;
+  interpretWarning?: string;
+  interpretStreaming?: boolean;
   relatedResults?: MsgDataType[];
   decompositionStatus?: string;
   decompositionWarning?: string;

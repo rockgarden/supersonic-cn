@@ -1,4 +1,4 @@
-import { Space, Spin, Switch, Tooltip, message } from 'antd';
+import { Alert, Space, Spin, Switch, Tooltip, message } from 'antd';
 import { CheckCircleFilled, InfoCircleOutlined } from '@ant-design/icons';
 import { PREFIX_CLS, MsgContentTypeEnum } from '../../common/constants';
 import { MsgDataType } from '../../common/type';
@@ -8,7 +8,7 @@ import WebPage from '../ChatMsg/WebPage';
 import Loading from './Loading';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { solarizedlight } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import React, { ReactNode, useState } from 'react';
+import React, { ReactNode, useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 
 type Props = {
@@ -48,7 +48,12 @@ const ExecuteItem: React.FC<Props> = ({
   const [showMsgContentTable, setShowMsgContentTable] = useState<boolean>(false);
   const [msgContentType, setMsgContentType] = useState<MsgContentTypeEnum>();
   const [showErrMsg, setShowErrMsg] = useState<boolean>(false);
+  const [showMismatchResult, setShowMismatchResult] = useState<boolean>(false);
   const titlePrefix = queryMode === 'PLAIN_TEXT' || queryMode === 'WEB_SERVICE' ? '问答' : '数据';
+
+  useEffect(() => {
+    setShowMismatchResult(false);
+  }, [data?.queryId, data?.interpretStatus]);
 
   const getNodeTip = (title: ReactNode, tip?: string | ReactNode) => {
     return (
@@ -152,33 +157,65 @@ const ExecuteItem: React.FC<Props> = ({
           {data.queryAuthorization?.message && (
             <div className={`${prefixCls}-auth-tip`}>提示：{data.queryAuthorization.message}</div>
           )}
-          {data.textSummary && (
-            <p className={`${prefixCls}-step-title`}>
-              <span style={{ marginRight: 5 }}>总结:</span>
-              <ReactMarkdown>{data.textSummary}</ReactMarkdown>
-            </p>
-          )}
-
-          {renderCustomExecuteNode && executeItemNode ? (
-            executeItemNode
-          ) : data?.queryMode === 'PLAIN_TEXT' ? (
-            <MarkDown markdown={data?.textResult || ''} />
-          ) : data?.queryMode === 'WEB_SERVICE' ? (
-            data?.textResult
-          ) : data?.queryMode === 'WEB_PAGE' ? (
-            <WebPage id={queryId!} data={data} />
-          ) : (
-            <ChatMsg
-              isSimpleMode={isSimpleMode}
-              forceShowTable={showMsgContentTable}
-              queryId={queryId}
-              question={question}
-              data={data}
-              chartIndex={chartIndex}
-              triggerResize={triggerResize}
-              onMsgContentTypeChange={setMsgContentType}
+          {data.interpretStatus === 'WARNING' && data.interpretWarning && (
+            <Alert
+              type="warning"
+              showIcon
+              message={data.interpretWarning}
+              style={{ marginBottom: 8 }}
             />
           )}
+          {data.interpretStatus === 'MISMATCH' && (
+            <Alert
+              type="error"
+              showIcon
+              message={
+                data.interpretWarning ||
+                '查询结果与当前提问可能存在偏差，请核对口径或原始查询数据。'
+              }
+              style={{ marginBottom: 8 }}
+            />
+          )}
+          {data.textSummary && (
+            <div className={`${prefixCls}-step-title`} style={{ marginBottom: 8 }}>
+              <span style={{ marginRight: 5, fontWeight: 500 }}>总结:</span>
+              <ReactMarkdown>{data.textSummary}</ReactMarkdown>
+            </div>
+          )}
+
+          {data.interpretStatus === 'MISMATCH' && (
+            <div style={{ marginBottom: 8 }}>
+              <a
+                onClick={() => {
+                  setShowMismatchResult(!showMismatchResult);
+                }}
+              >
+                {showMismatchResult ? '收起原始查询结果' : '展开查看原始查询结果'}
+              </a>
+            </div>
+          )}
+
+          {(data.interpretStatus !== 'MISMATCH' || showMismatchResult) &&
+            (renderCustomExecuteNode && executeItemNode ? (
+              executeItemNode
+            ) : data?.queryMode === 'PLAIN_TEXT' ? (
+              <MarkDown markdown={data?.textResult || ''} />
+            ) : data?.queryMode === 'WEB_SERVICE' ? (
+              data?.textResult
+            ) : data?.queryMode === 'WEB_PAGE' ? (
+              <WebPage id={queryId!} data={data} />
+            ) : (
+              <ChatMsg
+                isSimpleMode={isSimpleMode}
+                forceShowTable={showMsgContentTable}
+                queryId={queryId}
+                question={question}
+                data={data}
+                chartIndex={chartIndex}
+                triggerResize={triggerResize}
+                onMsgContentTypeChange={setMsgContentType}
+              />
+            ))}
         </Spin>
       </div>
     </>

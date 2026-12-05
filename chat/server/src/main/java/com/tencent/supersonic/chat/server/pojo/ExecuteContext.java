@@ -12,6 +12,7 @@ public class ExecuteContext {
     private QueryResult response;
     private Agent agent;
     private SemanticParseInfo parseInfo;
+    private SemanticParseInfo previousChatContextParseInfo;
     private Boolean isLimit = true;
 
     public ExecuteContext(ChatExecuteReq request) {
