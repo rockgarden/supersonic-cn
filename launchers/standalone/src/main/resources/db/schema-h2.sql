@@ -554,7 +554,7 @@ CREATE TABLE IF NOT EXISTS `s2_user_token` (
    `id` INT NOT NULL AUTO_INCREMENT,
    `name` VARCHAR(255) NOT NULL,
     `user_name` VARCHAR(255)  NOT NULL,
-    `expire_time` INT NOT NULL,
+    `expire_time` BIGINT NOT NULL,
     `token` text NOT NULL,
     `salt` VARCHAR(255)  default NULL,
     `create_time` DATETIME NOT NULL,
