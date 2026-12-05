@@ -20,9 +20,11 @@ import { useEffect, useRef, useState } from 'react';
 import styles from './style.less';
 import {
   DeleteOutlined,
+  EditOutlined,
   ExclamationCircleOutlined,
   PlusOutlined,
   HistoryOutlined,
+  UndoOutlined,
 } from '@ant-design/icons';
 import { uuid, jsonParse } from '@/utils/utils';
 import ToolsSection from './ToolsSection';
@@ -1063,56 +1065,55 @@ const AgentForm: React.FC<Props> = ({
                         });
                       };
                       return (
-                        <FormItem
-                          name={['chatAppConfig', item.value, 'prompt']}
-                          label={
-                            <>
-                              <Space size={6} wrap>
-                                提示词模板
-                                <Tag color={isFollowingSystem ? 'green' : 'blue'} style={{ marginRight: 0 }}>
-                                  {isFollowingSystem ? '跟随系统默认' : '已自定义覆盖'}
-                                </Tag>
-                                {currentPromptValue.trim() ? (
-                                  <Button
-                                    type="link"
-                                    size="small"
-                                    style={{ padding: 0, height: 'auto' }}
-                                    onClick={() => setPromptValue('')}
-                                  >
-                                    恢复跟随系统默认
-                                  </Button>
-                                ) : (
-                                  sysDefaultPrompt && (
-                                    <Button
-                                      type="link"
-                                      size="small"
-                                      style={{ padding: 0, height: 'auto' }}
-                                      onClick={() => setPromptValue(sysDefaultPrompt)}
-                                    >
-                                      载入系统模板并自定义
-                                    </Button>
-                                  )
-                                )}
-                                <Tooltip
-                                  overlayInnerStyle={{ width: 400 }}
-                                  title={
-                                    <>
-                                      {tips.map((tip) => (
-                                        <div key={tip}>{tip}</div>
-                                      ))}
-                                    </>
-                                  }
+                        <FormItem>
+                          <div className={styles.promptToolbar}>
+                            <Space size={6} align="center">
+                              <span className={styles.promptLabel}>提示词模板</span>
+                              <Tooltip
+                                overlayInnerStyle={{ width: 400 }}
+                                title={
+                                  <>
+                                    {tips.map((tip) => (
+                                      <div key={tip}>{tip}</div>
+                                    ))}
+                                  </>
+                                }
+                              >
+                                <QuestionCircleOutlined className={styles.promptHelpIcon} />
+                              </Tooltip>
+                              <Tag
+                                color={isFollowingSystem ? 'green' : 'blue'}
+                                style={{ marginRight: 0 }}
+                              >
+                                {isFollowingSystem ? '跟随系统默认' : '已自定义覆盖'}
+                              </Tag>
+                            </Space>
+                            {currentPromptValue.trim() ? (
+                              <Button
+                                size="small"
+                                icon={<UndoOutlined />}
+                                onClick={() => setPromptValue('')}
+                              >
+                                恢复跟随系统默认
+                              </Button>
+                            ) : (
+                              sysDefaultPrompt && (
+                                <Button
+                                  size="small"
+                                  icon={<EditOutlined />}
+                                  onClick={() => setPromptValue(sysDefaultPrompt)}
                                 >
-                                  <QuestionCircleOutlined />
-                                </Tooltip>
-                              </Space>
-                            </>
-                          }
-                        >
-                          <Input.TextArea
-                            style={{ minHeight: 600 }}
-                            placeholder="留空即跟随系统默认模板（随提示词语言套件与外部 .md 热重载自动生效）；如需为当前助理单独定制，请直接输入或点击上方「载入系统模板并自定义」。"
-                          />
+                                  载入系统模板并自定义
+                                </Button>
+                              )
+                            )}
+                          </div>
+                          <FormItem name={['chatAppConfig', item.value, 'prompt']} noStyle>
+                            <Input.TextArea
+                              style={{ minHeight: 600 }}
+                              placeholder="留空即跟随系统默认模板（随提示词语言套件与外部 .md 热重载自动生效）；如需为当前助理单独定制，请直接输入或点击上方「载入系统模板并自定义」。"
+                            />
+                          </FormItem>
                         </FormItem>
                       );
                     })()}

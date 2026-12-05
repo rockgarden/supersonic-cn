@@ -761,6 +761,35 @@
   border: 1px solid #e8e8e8;
   border-radius: 8px;
   background: #fff;
+
+  :global {
+    .ant-form-item-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .ant-form-item-label {
+      flex: 0 0 auto;
+      max-width: 100%;
+      margin-right: 0;
+      padding: 0 0 6px;
+      text-align: left;
+
+      > label {
+        height: auto;
+        font-weight: 500;
+
+        &::after {
+          display: none;
+        }
+      }
+    }
+
+    .ant-form-item-control {
+      flex: 1 1 auto;
+      max-width: 100%;
+    }
+  }
 }
 
 .pipelineEditorHeader {
@@ -774,6 +803,25 @@
   color: #262626;
   font-size: 16px;
   font-weight: 600;
+}
+
+.promptToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.promptLabel {
+  color: #262626;
+  font-weight: 500;
+}
+
+.promptHelpIcon {
+  color: rgba(0, 0, 0, 0.45);
+  cursor: help;
 }
 
 @media (max-width: 900px) {
