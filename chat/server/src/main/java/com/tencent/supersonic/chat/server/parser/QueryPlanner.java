@@ -24,6 +24,8 @@ import com.tencent.supersonic.common.prompt.PromptRegistry;
 import com.tencent.supersonic.common.prompt.PromptScopeContext;
 import com.tencent.supersonic.common.prompt.PromptTraceContext;
 import com.tencent.supersonic.common.prompt.RenderedPrompt;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.langchain4j.provider.ModelProvider;
 import com.tencent.supersonic.common.util.ContextUtils;
 import com.tencent.supersonic.common.util.KeyPipelineLogUtils;
@@ -1600,6 +1602,14 @@ class QueryPlanner {
                     question = rewritten;
                     result = parser.analyzeIntent(model, instruction, question, intentLogTag);
                 }
+            } else {
+                String skipMsg = result.getIntent() == IntentDecision.IntentType.NON_DATA_QUERY
+                        ? "意图为 NON_DATA_QUERY，跳过多轮改写"
+                        : "本轮已处理或标记跳过多轮改写";
+                PipelineTrace.span("PLANNING", "MultiTurnRewrite", "RULE", () -> {
+                    PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                    PipelineTrace.summary(skipMsg);
+                });
             }
             if (result.getIntent() == IntentDecision.IntentType.DATA_QUERY
                     && CollectionUtils.isNotEmpty(result.getRequirements())) {
@@ -2126,8 +2136,13 @@ class QueryPlanner {
     }
 
     QueryPlan plan(ParseContext context) {
+        return PipelineTrace.span("PLANNING", "QueryPlanner", "RULE", () -> doPlan(context));
+    }
+
+    private QueryPlan doPlan(ParseContext context) {
         QueryPlan plan = new QueryPlan();
         if (context.isPlanned()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
             return plan;
         }
         context.setPlanned(true);
@@ -2136,6 +2151,8 @@ class QueryPlanner {
                 || context.getRequest().getDataSetId() != null
                 || context.getRequest().getSelectedParse() != null) {
             plan.setType(QueryPlan.PlanType.SKIPPED);
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("不满足规划条件，已跳过");
             return plan;
         }
         if (context.getAgent() != null) {
@@ -2147,25 +2164,33 @@ class QueryPlanner {
                     .anyMatch(app -> app != null && app.isEnable());
             if (!enabled) {
                 plan.setType(QueryPlan.PlanType.SKIPPED);
+                PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                PipelineTrace.summary("助理未开启规划/意图/澄清/拆解能力");
                 return plan;
             }
         }
         context.setCollectSubQuestions(true);
         try {
-            followUpPreparer.accept(context);
-            if (intentAnalysis.test(context)) {
+            PipelineTrace.span("PLANNING", "ClarificationFollowUp", "RULE",
+                    () -> followUpPreparer.accept(context));
+            if (PipelineTrace.span("PLANNING", "IntentAnalysis", "RULE",
+                    () -> intentAnalysis.test(context))) {
                 plan.setIntercepted(true);
                 plan.setBlocked(true);
                 plan.setType(context.getResponse().getBizStatus()
                         == IntentDecision.BizStatus.NON_DATA_QUERY
                         || context.isRouteToPlainText()
                         ? QueryPlan.PlanType.NON_DATA_QUERY : QueryPlan.PlanType.OUT_OF_SCOPE);
-            } else if (clarification.test(context)) {
+                PipelineTrace.status(TraceNode.TraceStatus.INTERCEPTED);
+            } else if (PipelineTrace.span("PLANNING", "QueryClarification", "RULE",
+                    () -> clarification.test(context))) {
                 plan.setIntercepted(true);
                 plan.setBlocked(true);
                 plan.setType(QueryPlan.PlanType.CLARIFICATION);
                 plan.setClarification(context.getClarificationInfo());
-            } else if (decomposition.test(context)) {
+                PipelineTrace.status(TraceNode.TraceStatus.INTERCEPTED);
+            } else if (PipelineTrace.span("PLANNING", "QueryDecomposition", "RULE",
+                    () -> decomposition.test(context))) {
                 if (context.getPlannedSubQuestions() != null) {
                     plan.setType(QueryPlan.PlanType.MULTI_STEP);
                     plan.setSubQuestions(context.getPlannedSubQuestions());
@@ -2174,6 +2199,7 @@ class QueryPlanner {
                     plan.setIntercepted(true);
                     plan.setBlocked(true);
                     plan.setType(QueryPlan.PlanType.OUT_OF_SCOPE);
+                    PipelineTrace.status(TraceNode.TraceStatus.INTERCEPTED);
                 }
             } else {
                 plan.setType(context.isSingleStep()
@@ -2200,6 +2226,21 @@ class QueryPlanner {
             if (plan.getClarification() == null) {
                 plan.setClarification(context.getResponse().getClarification());
             }
+            PipelineTrace.attr("planType", plan.getType());
+            PipelineTrace.attr("detectedBizStatus", detected);
+            PipelineTrace.attr("intercepted", plan.isIntercepted());
+            PipelineTrace.attr("subQuestionCount", plan.getSubQuestions().size());
+            if (StringUtils.isNotBlank(plan.getEffectiveQueryText())) {
+                PipelineTrace.attr("effectiveQueryText", plan.getEffectiveQueryText());
+            }
+            if (CollectionUtils.isNotEmpty(plan.getRequirementCoverages())) {
+                PipelineTrace.artifact("逐需求数据集覆盖判定", "json", plan.getRequirementCoverages());
+            }
+            if (CollectionUtils.isNotEmpty(plan.getSubQuestions())) {
+                PipelineTrace.artifact("拆解子问题计划", "json", plan.getSubQuestions());
+            }
+            PipelineTrace.summary(String.format("type=%s, bizStatus=%s, intercepted=%s, subQuestions=%d",
+                    plan.getType(), detected, plan.isIntercepted(), plan.getSubQuestions().size()));
             return plan;
         } finally {
             context.setCollectSubQuestions(false);

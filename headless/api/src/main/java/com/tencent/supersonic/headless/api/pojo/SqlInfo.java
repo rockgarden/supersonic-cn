@@ -14,6 +14,9 @@ public class SqlInfo implements Serializable {
     // S2SQL corrected by semantic correctors
     private String correctedS2SQL;
 
+    // Physical SQL translated by semantic translator before physical LLM correction
+    private String translatedQuerySQL;
+
     // SQL to be executed finally
     private String querySQL;
 

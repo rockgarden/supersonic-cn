@@ -57,6 +57,10 @@ public class LLMPhysicalSqlCorrector extends BaseSemanticCorrector {
 
     @Override
     public void doCorrect(ChatQueryContext chatQueryContext, SemanticParseInfo semanticParseInfo) {
+        if (semanticParseInfo == null || semanticParseInfo.getSqlInfo() == null
+                || StringUtils.isBlank(semanticParseInfo.getSqlInfo().getQuerySQL())) {
+            return;
+        }
         ChatApp chatApp = chatQueryContext.getRequest().getChatAppConfig().get(APP_KEY);
         if (!chatQueryContext.getRequest().getText2SQLType().enableLLM() || Objects.isNull(chatApp)
                 || !chatApp.isEnable()) {
@@ -69,11 +73,12 @@ public class LLMPhysicalSqlCorrector extends BaseSemanticCorrector {
                 AiServices.create(PhysicalSqlExtractor.class, chatLanguageModel);
         Prompt prompt = generatePrompt(chatQueryContext.getRequest().getQueryText(),
                 semanticParseInfo, chatApp.getPrompt());
+        long startTime = System.currentTimeMillis();
         PhysicalSql physicalSql =
                 extractor.generatePhysicalSql(prompt.toUserMessage().singleText());
-        KeyPipelineLogUtils.logModelCall(keyPipelineLog, "LLMPhysicalSqlCorrector",
-                chatQueryContext.getRequest().getQueryText(), prompt.text(), physicalSql);
-        if ("NEGATIVE".equalsIgnoreCase(physicalSql.getOpinion())
+        KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "LLMPhysicalSqlCorrector",
+                chatQueryContext.getRequest().getQueryText(), prompt.text(), physicalSql, startTime);
+        if (physicalSql != null && "NEGATIVE".equalsIgnoreCase(physicalSql.getOpinion())
                 && StringUtils.isNotBlank(physicalSql.getSql())) {
             semanticParseInfo.getSqlInfo().setCorrectedQuerySQL(physicalSql.getSql());
         }

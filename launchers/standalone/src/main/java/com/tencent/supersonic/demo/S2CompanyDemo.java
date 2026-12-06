@@ -195,7 +195,7 @@ public class S2CompanyDemo extends S2BaseDemo {
         List<Dimension> dimensions = new ArrayList<>();
         modelDetail.setDimensions(dimensions);
 
-        dimensions.add(new Dimension("财年", "year_time", DimensionType.time, 1, "year_time", "yyyy",
+        dimensions.add(new Dimension("财年", "year_time", DimensionType.partition_time, 1, "year_time", "yyyy",
                 new DimensionTimeTypeParams("false", "year")));
 
         List<Identify> identifiers = new ArrayList<>();

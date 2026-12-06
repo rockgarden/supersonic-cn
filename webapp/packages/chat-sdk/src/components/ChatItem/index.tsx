@@ -34,6 +34,7 @@ import { isMobile } from '../../utils/utils';
 import classNames from 'classnames';
 import Tools from '../Tools';
 import SqlItem from './SqlItem';
+import PipelineDebugPanel from './PipelineDebugPanel';
 import SimilarQuestionItem from './SimilarQuestionItem';
 import { AgentType } from '../../Chat/type';
 import dayjs, { Dayjs } from 'dayjs';
@@ -679,8 +680,9 @@ const ChatItem: React.FC<Props> = ({
 
   const { register, call } = useMethodRegister(() => message.error('该条消息暂不支持该操作'));
 
-  let actualQueryText=parseInfo?.properties?.CONTEXT?.queryText //  2025-05-27 增加判空，防止出现上下文没有 queryText 的情况
-  actualQueryText=actualQueryText==null?msg:actualQueryText
+  const actualQueryText =
+    llmReq?.queryText || parseInfo?.properties?.CONTEXT?.queryText || msg;
+  const effectiveQueryId = parseInfo?.queryId || data?.queryId || questionId;
   return (
     <ChartItemContext.Provider value={{ register, call }}>
       <div className={prefixCls}>
@@ -702,6 +704,7 @@ const ChatItem: React.FC<Props> = ({
                     integrateSystem={integrateSystem}
                     parseTimeCost={parseTimeCost?.parseTime}
                     isDeveloper={isDeveloper}
+                    isDebugMode={isDebugMode}
                     onSelectParseInfo={onExpandSelectParseInfo}
                     onSwitchEntity={onSwitchEntity}
                     onFiltersChange={onFiltersChange}
@@ -726,6 +729,7 @@ const ChatItem: React.FC<Props> = ({
                   integrateSystem={integrateSystem}
                   parseTimeCost={parseTimeCost?.parseTime}
                   isDeveloper={isDeveloper}
+                  isDebugMode={isDebugMode}
                   onSelectParseInfo={onSelectParseInfo}
                   onSwitchEntity={onSwitchEntity}
                   onFiltersChange={onFiltersChange}
@@ -852,6 +856,7 @@ const ChatItem: React.FC<Props> = ({
                       triggerResize={triggerResize}
                       executeItemNode={executeItemNode}
                       isDeveloper={isDeveloper}
+                      isDebugMode={isDebugMode}
                       renderCustomExecuteNode={renderCustomExecuteNode}
                     />
                   )}
@@ -869,6 +874,15 @@ const ChatItem: React.FC<Props> = ({
                   onSelectQuestion={onSelectQuestion}
                 />
               )}
+            {isDeveloper && isDebugMode && !isSimpleMode && Boolean(effectiveQueryId) && (
+              <PipelineDebugPanel
+                queryId={effectiveQueryId}
+                agentId={agentId}
+                question={actualQueryText}
+                parseTimeMs={parseTimeCost?.parseTime}
+                queryTimeMs={data?.queryTimeCost}
+              />
+            )}
           </div>
           {(parseTip !== '' || (executeMode && !executeLoading)) &&
             parseInfo?.queryMode !== 'PLAIN_TEXT' && (

@@ -15,6 +15,7 @@ import com.tencent.supersonic.chat.server.pojo.ChatContext;
 import com.tencent.supersonic.chat.server.pojo.ChatMemory;
 import com.tencent.supersonic.chat.server.pojo.ExecuteContext;
 import com.tencent.supersonic.chat.server.service.ChatContextService;
+import com.tencent.supersonic.chat.server.service.DebugTraceService;
 import com.tencent.supersonic.chat.server.service.MemoryService;
 import com.tencent.supersonic.chat.server.util.ResultFormatter;
 import com.tencent.supersonic.common.langchain4j.provider.ModelProvider;
@@ -22,6 +23,10 @@ import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.AppModule;
 import com.tencent.supersonic.common.prompt.PromptRegistry;
+import com.tencent.supersonic.common.prompt.RenderedPrompt;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.PipelineTraceContext;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.util.ChatAppManager;
 import com.tencent.supersonic.common.util.ContextUtils;
 import com.tencent.supersonic.common.util.KeyPipelineLogUtils;
@@ -153,6 +158,10 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                     DataInterpretHelper.buildEmptyResultOutcome(question, sql, executeContext);
             applyOutcome(queryResult, emptyOutcome);
             queryResult.setInterpretStreaming(false);
+            PipelineTrace.status(TraceNode.TraceStatus.FALLBACK);
+            PipelineTrace.attr("shortCircuit", "EMPTY_TABULAR_RESULT");
+            PipelineTrace.attr("interpretStatus", emptyOutcome.getStatus());
+            PipelineTrace.summary("查询结果 0 行，规则短路跳过大模型解读");
             return;
         }
 
@@ -169,9 +178,8 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
         variable.put("schemaContext", schemaContext);
         variable.put("ruleHints", ruleHints);
 
-        Prompt prompt = PromptRegistry.getInstance()
-                .render(APP_KEY, null, chatApp.getPrompt(), variable)
-                .toLangChainPrompt();
+        RenderedPrompt renderedPrompt = PromptRegistry.getInstance()
+                .render(APP_KEY, null, chatApp.getPrompt(), variable);
 
         Long queryId = executeContext.getRequest() != null
                 ? executeContext.getRequest().getQueryId() : null;
@@ -180,42 +188,53 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                 && queryId != null;
 
         if (useStreaming) {
-            processStreaming(executeContext, chatApp, prompt, question, queryId);
+            processStreaming(executeContext, chatApp, renderedPrompt, question, queryId);
         } else {
-            processSync(executeContext, chatApp, prompt, question);
+            processSync(executeContext, chatApp, renderedPrompt, question);
         }
     }
 
-    private void processSync(ExecuteContext executeContext, ChatApp chatApp, Prompt prompt,
-            String question) {
+    private void processSync(ExecuteContext executeContext, ChatApp chatApp,
+            RenderedPrompt renderedPrompt, String question) {
+        Prompt prompt = renderedPrompt.toLangChainPrompt();
         QueryResult queryResult = executeContext.getResponse();
         ChatLanguageModel chatLanguageModel = resolveChatLanguageModel(chatApp);
+        long startTime = System.currentTimeMillis();
         Response<AiMessage> response = chatLanguageModel.generate(prompt.toUserMessage());
         String rawAnswer = response != null && response.content() != null
                 ? response.content().text() : "";
-        KeyPipelineLogUtils.logModelCall(keyPipelineLog, "DataInterpretProcessor",
-                question, prompt.text(), rawAnswer);
+        KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "DataInterpretProcessor",
+                question, renderedPrompt, rawAnswer, startTime);
         if (StringUtils.isNotBlank(rawAnswer)) {
             DataInterpretHelper.InterpretOutcome outcome =
                     DataInterpretHelper.parseResponse(rawAnswer);
             applyOutcome(queryResult, outcome);
             queryResult.setInterpretStreaming(false);
+            PipelineTrace.attr("interpretStatus", outcome.getStatus());
+            PipelineTrace.attr("interpretRelevance", outcome.getRelevance());
+            PipelineTrace.summary("解读状态=" + outcome.getStatus()
+                    + ", 相关性=" + outcome.getRelevance());
             if (DataInterpretHelper.STATUS_MISMATCH.equals(outcome.getStatus())) {
                 handleMismatchProtection(executeContext, outcome);
             }
         }
     }
 
-    private void processStreaming(ExecuteContext executeContext, ChatApp chatApp, Prompt prompt,
-            String question, Long queryId) {
+    private void processStreaming(ExecuteContext executeContext, ChatApp chatApp,
+            RenderedPrompt renderedPrompt, String question, Long queryId) {
+        Prompt prompt = renderedPrompt.toLangChainPrompt();
         evictExpiredCache();
         StreamingChatLanguageModel chatLanguageModel = resolveStreamingChatLanguageModel(chatApp);
         DataInterpretHelper.StreamingInterpretState state =
                 new DataInterpretHelper.StreamingInterpretState();
         STREAM_CACHE.put(queryId, state);
         executeContext.getResponse().setInterpretStreaming(true);
+        PipelineTrace.summary("已启动异步流式结果解读（完成后归档至 DATA_INTERPRET 阶段）");
 
         boolean shouldPersist = shouldPersistResult(executeContext);
+        boolean debugEnabled = executeContext.getAgent() != null
+                && executeContext.getAgent().isDebugEnabled();
+        long streamStart = System.currentTimeMillis();
         chatLanguageModel.generate(prompt.toUserMessage(),
                 new StreamingResponseHandler<AiMessage>() {
                     @Override
@@ -225,17 +244,24 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
 
                     @Override
                     public void onComplete(Response<AiMessage> response) {
+                        PipelineTraceContext.SessionScope traceScope = PipelineTrace.open(
+                                "DATA_INTERPRET", "结果数据解读(流式)", debugEnabled, streamStart);
                         try {
                             String rawAnswer = state.getRawText();
                             if (StringUtils.isBlank(rawAnswer) && response != null
                                     && response.content() != null) {
                                 rawAnswer = response.content().text();
                             }
-                            KeyPipelineLogUtils.logModelCall(keyPipelineLog,
-                                    "DataInterpretProcessor", question, prompt.text(), rawAnswer);
+                            KeyPipelineLogUtils.logTimedCall(keyPipelineLog,
+                                    "DataInterpretProcessor", question, renderedPrompt,
+                                    rawAnswer, streamStart);
                             DataInterpretHelper.InterpretOutcome outcome =
                                     DataInterpretHelper.parseResponse(rawAnswer);
                             state.complete(outcome);
+                            PipelineTrace.attr("interpretStatus", outcome.getStatus());
+                            PipelineTrace.attr("interpretRelevance", outcome.getRelevance());
+                            PipelineTrace.summary("流式解读完成 · 状态=" + outcome.getStatus()
+                                    + ", 相关性=" + outcome.getRelevance());
                             if (DataInterpretHelper.STATUS_MISMATCH.equals(outcome.getStatus())) {
                                 handleMismatchProtection(executeContext, outcome);
                             }
@@ -245,9 +271,18 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                                 STREAM_CACHE.remove(queryId, state);
                             }
                         } catch (Exception e) {
+                            PipelineTrace.status(TraceNode.TraceStatus.FAILED);
                             log.error("Failed to finalize streaming interpretation for queryId={}",
                                     queryId, e);
                             STREAM_CACHE.remove(queryId, state);
+                        } finally {
+                            if (traceScope.isActive()) {
+                                TraceNode root = traceScope.finish();
+                                traceScope.close();
+                                persistStreamingTrace(queryId, root);
+                            } else {
+                                traceScope.close();
+                            }
                         }
                     }
 
@@ -255,9 +290,31 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                     public void onError(Throwable error) {
                         log.error("DataInterpretProcessor streaming error for queryId={}",
                                 queryId, error);
+                        if (debugEnabled) {
+                            try (PipelineTraceContext.SessionScope traceScope = PipelineTrace.open(
+                                    "DATA_INTERPRET", "结果数据解读(流式)", true, streamStart)) {
+                                PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                                PipelineTrace.summary("流式解读失败: " + error.getMessage());
+                                persistStreamingTrace(queryId, traceScope.finish());
+                            }
+                        }
                         STREAM_CACHE.remove(queryId, state);
                     }
                 });
+    }
+
+    private void persistStreamingTrace(Long queryId, TraceNode root) {
+        if (queryId == null || root == null) {
+            return;
+        }
+        try {
+            DebugTraceService traceService = ContextUtils.getBean(DebugTraceService.class);
+            if (traceService != null) {
+                traceService.savePhase(queryId, "DATA_INTERPRET", root);
+            }
+        } catch (Exception e) {
+            log.debug("DebugTraceService unavailable during streaming finalize: {}", e.getMessage());
+        }
     }
 
     private void persistStreamingOutcome(Long queryId,
@@ -349,6 +406,7 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                         }
                         log.info("Marked {} ChatMemory record(s) as DISABLED/NEGATIVE due to MISMATCH for queryId={}",
                                 memories.size(), queryId);
+                        PipelineTrace.attr("mismatchDisabledMemoryCount", memories.size());
                     }
                 }
             } catch (Exception e) {
@@ -374,6 +432,7 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
                         chatContextService.updateContext(chatCtx);
                         log.info("Rolled back ChatContext for chatId={} due to MISMATCH on queryId={}",
                                 executeContext.getRequest().getChatId(), queryId);
+                        PipelineTrace.attr("mismatchChatContextRolledBack", true);
                     }
                 }
             } catch (Exception e) {

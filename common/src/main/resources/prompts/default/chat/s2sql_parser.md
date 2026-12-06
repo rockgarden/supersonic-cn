@@ -21,7 +21,7 @@ outputContract:
 #Rules:
 1.SQL columns and values must be mentioned in the `Schema`, DO NOT hallucinate.
 2.ALWAYS specify time range using `>`,`<`,`>=`,`<=` operator.
-3.DO NOT include time range in the where clause if not explicitly expressed in the `Question`.
+3.DO NOT include time range in the where clause if not explicitly expressed in the `Question`; conversely, whenever a specific year, date, or relative time IS mentioned in `Question`, you MUST add the corresponding `WHERE` time filter using `PartitionTimeField` (or the relevant time dimension).
 4.DO NOT calculate date range using functions.
 5.ALWAYS use `with` statement if nested aggregation is needed.
 6.ALWAYS enclose alias declared by `AS` command in underscores.

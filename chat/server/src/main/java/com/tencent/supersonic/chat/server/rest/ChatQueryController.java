@@ -3,8 +3,10 @@ package com.tencent.supersonic.chat.server.rest;
 import com.tencent.supersonic.auth.api.authentication.utils.UserHolder;
 import com.tencent.supersonic.chat.api.pojo.request.*;
 import com.tencent.supersonic.chat.api.pojo.response.ChatParseResp;
+import com.tencent.supersonic.chat.api.pojo.response.QueryDebugTraceResp;
 import com.tencent.supersonic.chat.api.pojo.response.QueryResult;
 import com.tencent.supersonic.chat.server.service.ChatQueryService;
+import com.tencent.supersonic.chat.server.service.DebugTraceService;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.exception.InvalidArgumentException;
 import com.tencent.supersonic.headless.api.pojo.SemanticParseInfo;
@@ -26,6 +28,9 @@ public class ChatQueryController {
 
     @Autowired
     private ChatQueryService chatQueryService;
+
+    @Autowired
+    private DebugTraceService debugTraceService;
 
     @PostMapping("search")
     public Object search(@RequestBody ChatParseReq chatParseReq, HttpServletRequest request,
@@ -120,5 +125,12 @@ public class ChatQueryController {
         QueryResult queryResult = chatQueryService.executeNoLimit(queryId);
         chatQueryService.exportExcel(queryId,queryResult,response);
 
+    }
+
+    @GetMapping("/{queryId}/debugTrace")
+    public QueryDebugTraceResp getDebugTrace(@PathVariable Long queryId,
+            HttpServletRequest request, HttpServletResponse response) {
+        User user = UserHolder.findUser(request, response);
+        return debugTraceService.getDebugTrace(queryId, user);
     }
 }

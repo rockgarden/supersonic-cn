@@ -5,6 +5,7 @@ import com.tencent.supersonic.chat.api.pojo.IntentDecision;
 import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.enums.AppModule;
 import com.tencent.supersonic.common.prompt.PromptRegistry;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import com.tencent.supersonic.common.util.ChatAppManager;
 import com.tencent.supersonic.common.util.KeyPipelineLogUtils;
 import com.tencent.supersonic.headless.api.pojo.response.ParseResp;
@@ -60,6 +61,7 @@ public class ErrorMsgRewriteProcessor implements ParseResultProcessor {
     @Override
     public void process(ParseContext parseContext) {
         String errMsg = parseContext.getResponse().getErrorMsg();
+        PipelineTrace.artifact("原始系统异常 (改写前)", "text", errMsg);
         ChatApp chatApp = parseContext.getAgent().getChatAppConfig().get(APP_KEY);
         Map<String, Object> variables = new HashMap<>();
         variables.put("user_question", parseContext.getRequest().getQueryText());
@@ -81,12 +83,14 @@ public class ErrorMsgRewriteProcessor implements ParseResultProcessor {
                 .toLangChainPrompt();
         ChatLanguageModel chatLanguageModel =
                 ModelProvider.getChatModel(ModelConfigHelper.getChatModelConfig(chatApp));
+        long startTime = System.currentTimeMillis();
         Response<AiMessage> response = chatLanguageModel.generate(prompt.toUserMessage());
         String rewrittenMsg = response.content().text();
         parseContext.getResponse().setErrorMsg(rewrittenMsg);
         parseContext.getResponse().setState(ParseResp.ParseState.FAILED);
-        KeyPipelineLogUtils.logModelCall(keyPipelineLog, "ErrorMessageProcessor",
-                parseContext.getRequest().getQueryText(), prompt.text(), rewrittenMsg);
+        KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "ErrorMessageProcessor",
+                parseContext.getRequest().getQueryText(), prompt.text(), rewrittenMsg, startTime);
+        PipelineTrace.summary("已改写异常提示（原错误已保留在产物中）");
     }
 
 }

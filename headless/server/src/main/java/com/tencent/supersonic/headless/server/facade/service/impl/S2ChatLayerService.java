@@ -4,6 +4,7 @@ import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.QueryType;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import com.tencent.supersonic.headless.api.pojo.*;
 import com.tencent.supersonic.headless.api.pojo.enums.ChatWorkflowState;
 import com.tencent.supersonic.headless.api.pojo.request.QueryMapReq;
@@ -12,6 +13,7 @@ import com.tencent.supersonic.headless.api.pojo.request.QuerySqlReq;
 import com.tencent.supersonic.headless.api.pojo.response.*;
 import com.tencent.supersonic.headless.chat.ChatQueryContext;
 import com.tencent.supersonic.headless.chat.corrector.GrammarCorrector;
+import com.tencent.supersonic.headless.chat.corrector.LLMPhysicalSqlCorrector;
 import com.tencent.supersonic.headless.chat.corrector.SchemaCorrector;
 import com.tencent.supersonic.headless.chat.knowledge.builder.BaseWordBuilder;
 import com.tencent.supersonic.headless.chat.utils.ComponentFactory;
@@ -44,14 +46,21 @@ public class S2ChatLayerService implements ChatLayerService {
 
     @Override
     public MapResp map(QueryNLReq queryNLReq) {
-        ChatQueryContext queryCtx = buildChatQueryContext(queryNLReq);
-        ComponentFactory.getSchemaMappers().forEach(mapper -> mapper.map(queryCtx));
-        MapResp mapResp = new MapResp(queryNLReq.getQueryText(), queryCtx.getMapInfo(),
-                queryCtx.getDataSetCandidates());
-        mapResp.setDataSetRecallFailed(queryCtx.isDataSetRecallFailed());
-        mapResp.setNoMatchingDataSet(queryCtx.isNoMatchingDataSet());
-        mapResp.setLightweightRouting(queryNLReq.isSkipEmbeddingMapper());
-        return mapResp;
+        return PipelineTrace.span("MAPPING", "LightweightMap", "RULE", () -> {
+            ChatQueryContext queryCtx = buildChatQueryContext(queryNLReq);
+            ComponentFactory.getSchemaMappers().forEach(
+                    mapper -> PipelineTrace.runSpi("MAPPING", mapper, () -> true,
+                            () -> mapper.map(queryCtx)));
+            MapResp mapResp = new MapResp(queryNLReq.getQueryText(), queryCtx.getMapInfo(),
+                    queryCtx.getDataSetCandidates());
+            mapResp.setDataSetRecallFailed(queryCtx.isDataSetRecallFailed());
+            mapResp.setNoMatchingDataSet(queryCtx.isNoMatchingDataSet());
+            mapResp.setLightweightRouting(queryNLReq.isSkipEmbeddingMapper());
+            PipelineTrace.attr("candidateCount", queryCtx.getDataSetCandidates() == null
+                    ? 0 : queryCtx.getDataSetCandidates().size());
+            PipelineTrace.attr("noMatchingDataSet", queryCtx.isNoMatchingDataSet());
+            return mapResp;
+        });
     }
 
     @Override
@@ -136,7 +145,8 @@ public class S2ChatLayerService implements ChatLayerService {
         }
         ComponentFactory.getSemanticCorrectors().forEach(corrector -> {
             if (!(corrector instanceof GrammarCorrector
-                    || (corrector instanceof SchemaCorrector))) {
+                    || corrector instanceof SchemaCorrector
+                    || corrector instanceof LLMPhysicalSqlCorrector)) {
                 corrector.correct(queryCtx, semanticParseInfo);
             }
         });

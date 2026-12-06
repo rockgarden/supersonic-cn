@@ -101,3 +101,13 @@ ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS temperature double preci
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS self_consistency_number integer;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_chat_app_active
     ON s2_chat_app_config (agent_id, app_key) WHERE status = 'active';
+
+
+CREATE TABLE IF NOT EXISTS s2_chat_debug_trace (
+    id BIGSERIAL PRIMARY KEY,
+    question_id bigint NOT NULL,
+    phase varchar(32) NOT NULL,
+    trace_json text NOT NULL,
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_debug_trace_question ON s2_chat_debug_trace (question_id);

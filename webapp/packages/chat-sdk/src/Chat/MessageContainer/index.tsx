@@ -135,7 +135,9 @@ function areEqual(prevProps: Props, nextProps: Props) {
     prevProps.historyVisible === nextProps.historyVisible &&
     prevProps.currentAgent === nextProps.currentAgent &&
     prevProps.chatVisible === nextProps.chatVisible &&
-    prevProps.isSimpleMode === nextProps.isSimpleMode
+    prevProps.isSimpleMode === nextProps.isSimpleMode &&
+    prevProps.isDebugMode === nextProps.isDebugMode &&
+    prevProps.isDeveloper === nextProps.isDeveloper
   ) {
     return true;
   }

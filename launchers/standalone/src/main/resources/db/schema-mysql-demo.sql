@@ -104,3 +104,15 @@ CREATE TABLE IF NOT EXISTS `brand_revenue` (
     KEY `idx_brand_id` (`brand_id`),
     CONSTRAINT `fk_brand_revenue_brand` FOREIGN KEY (`brand_id`) REFERENCES `brand` (`brand_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TABLE IF NOT EXISTS `s2_chat_debug_trace`
+(
+    `id`          bigint(20) NOT NULL AUTO_INCREMENT,
+    `question_id` bigint(20) NOT NULL,
+    `phase`       varchar(32) NOT NULL,
+    `trace_json`  mediumtext NOT NULL,
+    `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_debug_trace_question` (`question_id`)
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

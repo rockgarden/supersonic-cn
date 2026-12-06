@@ -9,6 +9,7 @@ import com.tencent.supersonic.common.prompt.PromptScopeContext;
 import com.tencent.supersonic.common.prompt.PromptTraceContext;
 import com.tencent.supersonic.common.prompt.RenderedPrompt;
 import com.tencent.supersonic.common.prompt.SchemaLanguageDetector;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import com.tencent.supersonic.common.util.ChatAppManager;
 import com.tencent.supersonic.common.util.KeyPipelineLogUtils;
 import com.tencent.supersonic.headless.chat.parser.ParserConfig;
@@ -98,15 +99,15 @@ public class OnePassSCSqlGenStrategy extends SqlGenStrategy {
         SemanticSqlExtractor extractor =
                 AiServices.create(SemanticSqlExtractor.class, chatLanguageModel);
 
-        List<Pair<Prompt, List<Text2SQLExemplar>>> promptTasks = new ArrayList<>();
+        List<Pair<RenderedPrompt, List<Text2SQLExemplar>>> promptTasks = new ArrayList<>();
         List<Text2SQLExemplar> originalExemplars = llmReq.getDynamicExemplars();
         try {
             for (List<Text2SQLExemplar> exemplars : exemplarsList) {
                 List<Text2SQLExemplar> safeExemplars =
                         exemplars != null ? exemplars : Collections.emptyList();
                 llmReq.setDynamicExemplars(safeExemplars);
-                Prompt prompt = generatePrompt(llmReq, llmResp, chatApp);
-                promptTasks.add(Pair.of(prompt, safeExemplars));
+                RenderedPrompt renderedPrompt = generatePrompt(llmReq, llmResp, chatApp);
+                promptTasks.add(Pair.of(renderedPrompt, safeExemplars));
             }
         } finally {
             llmReq.setDynamicExemplars(originalExemplars);
@@ -115,25 +116,37 @@ public class OnePassSCSqlGenStrategy extends SqlGenStrategy {
         // 3.perform multiple self-consistency inferences parallelly
         List<String> outputs = new CopyOnWriteArrayList<>();
         Map<String, List<Text2SQLExemplar>> output2Exemplars = new ConcurrentHashMap<>();
-        promptTasks.parallelStream().forEach(task -> {
-            Prompt prompt = task.getLeft();
-            SemanticSql s2Sql = extractor.generateSemanticSql(prompt.toUserMessage().singleText());
-            KeyPipelineLogUtils.logModelCall(keyPipelineLog, "OnePassSCSqlGenStrategy",
-                    llmReq.getQueryText(), prompt.text(), s2Sql);
-            if (s2Sql == null || StringUtils.isBlank(s2Sql.getSql())) {
-                log.warn("SQL generation returned an empty SQL response");
-                return;
-            }
-            String sql = s2Sql.getSql().trim();
-            outputs.add(sql);
-            output2Exemplars.putIfAbsent(sql, task.getRight());
-        });
+        List<Runnable> workers = new ArrayList<>(promptTasks.size());
+        for (Pair<RenderedPrompt, List<Text2SQLExemplar>> task : promptTasks) {
+            workers.add(PromptScopeContext.wrap(() -> {
+                RenderedPrompt renderedPrompt = task.getLeft();
+                Prompt prompt = renderedPrompt.toLangChainPrompt();
+                long callStart = System.currentTimeMillis();
+                SemanticSql s2Sql = extractor.generateSemanticSql(prompt.toUserMessage().singleText());
+                KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "OnePassSCSqlGenStrategy",
+                        llmReq.getQueryText(), renderedPrompt, s2Sql, callStart);
+                if (s2Sql == null || StringUtils.isBlank(s2Sql.getSql())) {
+                    log.warn("SQL generation returned an empty SQL response");
+                    return;
+                }
+                String sql = s2Sql.getSql().trim();
+                outputs.add(sql);
+                output2Exemplars.putIfAbsent(sql, task.getRight());
+            }));
+        }
+        workers.parallelStream().forEach(Runnable::run);
 
         // 4.format response.
         if (outputs.isEmpty()) {
             throw new IllegalStateException("SQL generation returned no valid SQL");
         }
         Pair<String, Map<String, Double>> sqlMapPair = ResponseHelper.selfConsistencyVote(outputs);
+        PipelineTrace.attr("selfConsistencyRuns", promptTasks.size());
+        PipelineTrace.attr("validRuns", outputs.size());
+        PipelineTrace.attr("temperature", chatModelConfig.getTemperature());
+        PipelineTrace.attr("modelName", chatModelConfig.getModelName());
+        PipelineTrace.attr("voteWeights", formatWeightsForLog(sqlMapPair.getRight()));
+        PipelineTrace.sql("LLM 生成 S2SQL (胜出)", sqlMapPair.getLeft());
         log.info("OnePassSCSqlGenStrategy self-consistency summary: query={}, runs={}, valid={}, "
                 + "temperature={}, winner=[{}], weights={}",
                 llmReq.getQueryText(), promptTasks.size(), outputs.size(),
@@ -159,7 +172,7 @@ public class OnePassSCSqlGenStrategy extends SqlGenStrategy {
         return formatted;
     }
 
-    private Prompt generatePrompt(LLMReq llmReq, LLMResp llmResp, ChatApp chatApp) {
+    private RenderedPrompt generatePrompt(LLMReq llmReq, LLMResp llmResp, ChatApp chatApp) {
         StringBuilder exemplars = new StringBuilder();
         for (Text2SQLExemplar exemplar : llmReq.getDynamicExemplars()) {
             String exemplarStr = String.format("\nQuestion:%s,Schema:%s,SideInfo:%s,SQL:%s",
@@ -201,14 +214,12 @@ public class OnePassSCSqlGenStrategy extends SqlGenStrategy {
         String datasetProfile = resolveDatasetProfile(llmReq);
         RenderedPrompt renderedPrompt = PromptRegistry.getInstance()
                 .render(APP_KEY, datasetProfile, promptTemplate, variable);
-        Prompt prompt = renderedPrompt.toLangChainPrompt();
         if (StringUtils.isNotBlank(llmReq.getRetryFeedback())) {
-            String withFeedback = prompt.text() + "\n" + llmReq.getRetryFeedback();
+            String withFeedback = renderedPrompt.getText() + "\n" + llmReq.getRetryFeedback();
             renderedPrompt.setText(withFeedback);
             PromptTraceContext.record(renderedPrompt);
-            prompt = Prompt.from(withFeedback);
         }
-        return prompt;
+        return renderedPrompt;
     }
 
     private String resolveDatasetProfile(LLMReq llmReq) {

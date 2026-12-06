@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -89,7 +90,7 @@ public class LLMResponseService {
             LLMSqlResp llmSqlResp = new LLMSqlResp(1D, new ArrayList<>());
             sqlRespMap.put(llmResp.getSqlOutput(), llmSqlResp);
         }
-        Map<String, LLMSqlResp> result = new HashMap<>();
+        Map<String, LLMSqlResp> result = new LinkedHashMap<>();
         for (Map.Entry<String, LLMSqlResp> entry : sqlRespMap.entrySet()) {
             String key = entry.getKey();
             if (result.keySet().stream()

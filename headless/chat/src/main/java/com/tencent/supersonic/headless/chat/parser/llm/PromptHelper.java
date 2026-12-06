@@ -193,6 +193,10 @@ public class PromptHelper {
         List<String> sideInfos = Lists.newArrayList();
         sideInfos.add(String.format("CurrentDate=[%s]", currentDate));
 
+        if (StringUtils.isNotBlank(llmReq.getLatestDataTime())) {
+            sideInfos.add(String.format("LatestDataTime=[%s]", llmReq.getLatestDataTime().trim()));
+        }
+
         if (StringUtils.isNotEmpty(llmReq.getPriorExts())) {
             sideInfos.add(String.format("PriorKnowledge=[%s]", llmReq.getPriorExts()));
         }

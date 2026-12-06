@@ -29,6 +29,9 @@ import com.tencent.supersonic.chat.server.util.AgentPromptProfileResolver;
 import com.tencent.supersonic.chat.server.util.ComponentFactory;
 import com.tencent.supersonic.chat.server.util.QueryReqConverter;
 import com.tencent.supersonic.common.prompt.PromptScopeContext;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.PipelineTraceContext;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.jsqlparser.FieldExpression;
 import com.tencent.supersonic.common.jsqlparser.FieldAndValueAcquireVisitor;
 import com.tencent.supersonic.common.jsqlparser.SqlAddHelper;
@@ -125,6 +128,8 @@ public class ChatQueryServiceImpl implements ChatQueryService {
     private ExportService exportService;
     @Autowired(required = false)
     private AgentPromptProfileResolver agentPromptProfileResolver;
+    @Autowired(required = false)
+    private DebugTraceService debugTraceService;
     @Autowired
     @Qualifier("chatExecutor")
     private ThreadPoolExecutor chatExecutor;
@@ -194,24 +199,65 @@ public class ChatQueryServiceImpl implements ChatQueryService {
         ParseContext parseContext =
                 buildParseContext(chatParseReq, new ChatParseResp(queryId), agent);
         parseContext.setAgentEnabled(isAgentEnabled);
+        boolean openRootTrace = !PipelineTrace.isActive() && isAgentDebugEnabled(agent)
+                && !chatParseReq.isDecompositionChild();
+        PipelineTraceContext.SessionScope traceScope =
+                PipelineTrace.open("PARSE", "问答解析", openRootTrace);
         try (PromptScopeContext.Scope ignored =
                 openPromptScope(agent, chatParseReq.getDataSetId())) {
-            for (ChatQueryParser parser : chatQueryParsers) {
-                if (parser.accept(parseContext)) {
-                    parser.parse(parseContext);
+            if (PipelineTrace.isActive()) {
+                PipelineTrace.attr("queryText", chatParseReq.getQueryText());
+                PipelineTrace.attr("agentId", chatParseReq.getAgentId());
+                if (agent != null && StringUtils.isNotBlank(agent.getPromptProfile())) {
+                    PipelineTrace.attr("promptProfile", agent.getPromptProfile());
                 }
+            }
+            for (ChatQueryParser parser : chatQueryParsers) {
+                PipelineTrace.runSpi("PARSING", parser,
+                        () -> parser.accept(parseContext), () -> parser.parse(parseContext));
             }
 
             for (ParseResultProcessor processor : parseResultProcessors) {
-                if (processor.accept(parseContext)) {
-                    processor.process(parseContext);
+                PipelineTrace.runSpi("POST_PROCESS", processor,
+                        () -> processor.accept(parseContext), () -> processor.process(parseContext));
+            }
+            ChatParseResp resp = parseContext.getResponse();
+            if (PipelineTrace.isActive() && resp != null) {
+                PipelineTrace.attr("parseState", resp.getState());
+                PipelineTrace.attr("bizStatus", resp.getBizStatus());
+                PipelineTrace.attr("selectedParseCount", resp.getSelectedParses().size());
+                if (resp.getState() == ParseResp.ParseState.FAILED) {
+                    PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                    PipelineTrace.summary(StringUtils.defaultIfBlank(resp.getErrorMsg(), "解析失败"));
+                } else if (isShortCircuitParse(resp)) {
+                    PipelineTrace.status(TraceNode.TraceStatus.INTERCEPTED);
+                    PipelineTrace.summary("前置拦截: " + resp.getBizStatus());
+                } else if (!CollectionUtils.isEmpty(resp.getSubQuestionGroups())) {
+                    PipelineTrace.summary("拆解为 " + resp.getSubQuestionGroups().size() + " 个子问题");
+                } else if (!CollectionUtils.isEmpty(resp.getSelectedParses())) {
+                    SemanticParseInfo top = resp.getSelectedParses().get(0);
+                    PipelineTrace.summary("解析完成 · 模式=" + top.getQueryMode()
+                            + (top.getDataSet() != null ? " · 数据集=" + top.getDataSet().getName() : ""));
                 }
+            }
+        } finally {
+            if (traceScope.isActive()) {
+                TraceNode root = traceScope.finish();
+                traceScope.close();
+                persistTracePhase(queryId, "PARSE", root);
+            } else {
+                traceScope.close();
             }
         }
 
         if (!parseContext.needFeedback()) {
-            parseContext.getResponse().getParseTimeCost().setParseTime(System.currentTimeMillis()
-                    - parseContext.getResponse().getParseTimeCost().getParseStartTime());
+            long totalElapsed = System.currentTimeMillis()
+                    - parseContext.getResponse().getParseTimeCost().getParseStartTime();
+            long sqlTime = parseContext.getResponse().getParseTimeCost().getSqlTime();
+            if (parseContext.getResponse().getParseTimeCost().getParseTime() <= 0) {
+                parseContext.getResponse().getParseTimeCost()
+                        .setParseTime(Math.max(0L, totalElapsed - sqlTime));
+            }
             chatManageService.batchAddParse(chatParseReq, parseContext.getResponse());
             chatManageService.updateParseCostTime(parseContext.getResponse());
         }
@@ -230,15 +276,25 @@ public class ChatQueryServiceImpl implements ChatQueryService {
         ExecuteContext executeContext = buildExecuteContext(chatExecuteReq);
         Long targetDataSetId = executeContext.getParseInfo() == null
                 ? null : executeContext.getParseInfo().getDataSetId();
+        boolean openRootTrace = !PipelineTrace.isActive()
+                && isAgentDebugEnabled(executeContext.getAgent())
+                && !chatExecuteReq.isDecompositionChild();
+        PipelineTraceContext.SessionScope traceScope =
+                PipelineTrace.open("EXECUTE", "查询执行", openRootTrace);
         try (PromptScopeContext.Scope ignored =
                 openPromptScope(executeContext.getAgent(), targetDataSetId)) {
+            if (PipelineTrace.isActive() && executeContext.getParseInfo() != null) {
+                PipelineTrace.attr("queryMode", executeContext.getParseInfo().getQueryMode());
+                PipelineTrace.attr("dataSetId", targetDataSetId);
+            }
             //根据不同的模式，选择不同的执行类
             for (ChatQueryExecutor chatQueryExecutor : chatQueryExecutors) {
-                if (chatQueryExecutor.accept(executeContext)) {
-                    queryResult = chatQueryExecutor.execute(executeContext);
-                    if (queryResult != null) {
-                        break;
-                    }
+                QueryResult execRes = PipelineTrace.callSpi("EXECUTING", chatQueryExecutor,
+                        () -> chatQueryExecutor.accept(executeContext),
+                        () -> chatQueryExecutor.execute(executeContext));
+                if (execRes != null) {
+                    queryResult = execRes;
+                    break;
                 }
             }
 
@@ -270,10 +326,25 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                         queryResult.setDecompositionWarning((String) warning);
                     }
                 }
-                completeQueryColumnUnits(queryResult);
+                final QueryResult activeResult = queryResult;
+                PipelineTrace.span("POST_PROCESS", "UnitCompletion", "PROCESSOR",
+                        () -> completeQueryColumnUnits(activeResult));
                 for (ExecuteResultProcessor processor : executeResultProcessors) {
-                    if (processor.accept(executeContext)) {
-                        processor.process(executeContext);
+                    PipelineTrace.runSpi("POST_PROCESS", processor,
+                            () -> processor.accept(executeContext),
+                            () -> processor.process(executeContext));
+                }
+                if (PipelineTrace.isActive()) {
+                    PipelineTrace.attr("queryState", queryResult.getQueryState());
+                    int rowCount = queryResult.getQueryResults() == null
+                            ? 0 : queryResult.getQueryResults().size();
+                    PipelineTrace.attr("rowCount", rowCount);
+                    if (queryResult.getQueryState() != QueryState.SUCCESS) {
+                        PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                        PipelineTrace.summary(StringUtils.defaultIfBlank(
+                                queryResult.getErrorMsg(), "执行失败"));
+                    } else {
+                        PipelineTrace.summary("执行完成 · 返回 " + rowCount + " 行");
                     }
                 }
                 try {
@@ -281,6 +352,14 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 } finally {
                     DataInterpretProcessor.markQuerySaved(chatExecuteReq.getQueryId());
                 }
+            }
+        } finally {
+            if (traceScope.isActive()) {
+                TraceNode root = traceScope.finish();
+                traceScope.close();
+                persistTracePhase(chatExecuteReq.getQueryId(), "EXECUTE", root);
+            } else {
+                traceScope.close();
             }
         }
         return queryResult;
@@ -486,7 +565,37 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                         log.debug("Ignoring unrecognized persisted bizStatus: {}", status);
                     }
                 });
-        return executeSubQuestionGroups(request, parseResponse, 0);
+        Agent agent = agentService == null || request.getAgentId() == null
+                ? null : agentService.getAgent(request.getAgentId());
+        boolean openRootTrace = !PipelineTrace.isActive() && isAgentDebugEnabled(agent);
+        PipelineTraceContext.SessionScope traceScope =
+                PipelineTrace.open("EXECUTE_DECOMPOSED", "多数据集拆解执行", openRootTrace);
+        try {
+            QueryResult decomposed = executeSubQuestionGroups(request, parseResponse, 0);
+            if (PipelineTrace.isActive() && decomposed != null) {
+                PipelineTrace.attr("decompositionStatus", decomposed.getDecompositionStatus());
+                PipelineTrace.summary("拆解执行完成 · 状态=" + decomposed.getDecompositionStatus());
+            }
+            return decomposed;
+        } finally {
+            if (traceScope.isActive()) {
+                TraceNode root = traceScope.finish();
+                traceScope.close();
+                persistTracePhase(request.getQueryId(), "EXECUTE_DECOMPOSED", root);
+            } else {
+                traceScope.close();
+            }
+        }
+    }
+
+    private boolean isAgentDebugEnabled(Agent agent) {
+        return agent == null || agent.isDebugEnabled();
+    }
+
+    private void persistTracePhase(Long queryId, String phase, TraceNode root) {
+        if (debugTraceService != null && queryId != null && root != null) {
+            debugTraceService.savePhase(queryId, phase, root);
+        }
     }
 
     private QueryResult parseAndExecute(ChatParseReq chatParseReq, int dependencyDepth) {
@@ -775,6 +884,25 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
     private QueryResult executeSubQuestion(ChatParseReq chatParseReq, Long queryId,
             SubQuestionGroup group, SemanticParseInfo parseInfo, int dependencyDepth) {
+        return PipelineTrace.span("EXECUTING", "SubQuestion#" + group.getSubQuestionId(),
+                "SUB_QUESTION", () -> {
+                    PipelineTrace.attr("subQuestionId", group.getSubQuestionId());
+                    PipelineTrace.attr("dataSetId", group.getDataSetId());
+                    PipelineTrace.attr("rewrittenQuestion", group.getRewrittenQuestion());
+                    QueryResult res = doExecuteSubQuestion(
+                            chatParseReq, queryId, group, parseInfo, dependencyDepth);
+                    PipelineTrace.attr("decompositionStatus", res.getDecompositionStatus());
+                    if (res.getQueryState() != QueryState.SUCCESS) {
+                        PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                    }
+                    PipelineTrace.summary("子问题#" + group.getSubQuestionId() + ": "
+                            + group.getRewrittenQuestion());
+                    return res;
+                });
+    }
+
+    private QueryResult doExecuteSubQuestion(ChatParseReq chatParseReq, Long queryId,
+            SubQuestionGroup group, SemanticParseInfo parseInfo, int dependencyDepth) {
         QueryResult result;
         try {
             ChatExecuteReq executeReq = new ChatExecuteReq();
@@ -874,6 +1002,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 }
                 String slotValue = extractDependencySlot(upstreamResult,
                         subQuestion.getDependencySlot());
+                PipelineTrace.attr("dependencySlot#" + subQuestion.getId(), slotValue);
                 if (StringUtils.isBlank(slotValue)
                         || slotValue.length() > MAX_DEPENDENCY_SLOT_LENGTH) {
                     related.setQueryState(QueryState.EMPTY);
@@ -884,6 +1013,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 }
                 String expandedQuestion =
                         subQuestion.getRewrittenQuestion().replace("{{slot}}", slotValue);
+                PipelineTrace.attr("expandedQuestion#" + subQuestion.getId(), expandedQuestion);
                 if (expandedQuestion.length() > 2000
                         || expandedQuestion.contains("{{slot}}")) {
                     related.setQueryState(QueryState.INVALID);
@@ -1068,23 +1198,40 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
     @Override
     public Object queryData(ChatQueryDataReq chatQueryDataReq, User user) throws Exception {
-        Integer parseId = chatQueryDataReq.getParseId();
-        SemanticParseInfo parseInfo =
-                chatManageService.getParseInfo(chatQueryDataReq.getQueryId(), parseId);
-        mergeParseInfo(parseInfo, chatQueryDataReq);
-        DataSetSchema dataSetSchema =
-                semanticLayerService.getDataSetSchema(parseInfo.getDataSetId());
+        ChatQueryDO stored = chatQueryDataReq.getQueryId() == null || chatManageService == null
+                ? null : chatManageService.getChatQueryDO(chatQueryDataReq.getQueryId());
+        Agent agent = stored == null || stored.getAgentId() == null || agentService == null
+                ? null : agentService.getAgent(stored.getAgentId());
+        boolean openRootTrace = !PipelineTrace.isActive() && isAgentDebugEnabled(agent);
+        PipelineTraceContext.SessionScope traceScope =
+                PipelineTrace.open("QUERY_DATA", "条件调整重查", openRootTrace);
+        try {
+            Integer parseId = chatQueryDataReq.getParseId();
+            SemanticParseInfo parseInfo =
+                    chatManageService.getParseInfo(chatQueryDataReq.getQueryId(), parseId);
+            mergeParseInfo(parseInfo, chatQueryDataReq);
+            DataSetSchema dataSetSchema =
+                    semanticLayerService.getDataSetSchema(parseInfo.getDataSetId());
 
-        SemanticQuery semanticQuery = QueryManager.createQuery(parseInfo.getQueryMode());
-        semanticQuery.setParseInfo(parseInfo);
+            SemanticQuery semanticQuery = QueryManager.createQuery(parseInfo.getQueryMode());
+            semanticQuery.setParseInfo(parseInfo);
 
-        if (LLMSqlQuery.QUERY_MODE.equalsIgnoreCase(parseInfo.getQueryMode())) {
-            handleLLMQueryMode(chatQueryDataReq, semanticQuery, dataSetSchema, user);
-        } else {
-            handleRuleQueryMode(semanticQuery, dataSetSchema, user);
+            if (LLMSqlQuery.QUERY_MODE.equalsIgnoreCase(parseInfo.getQueryMode())) {
+                handleLLMQueryMode(chatQueryDataReq, semanticQuery, dataSetSchema, user);
+            } else {
+                handleRuleQueryMode(semanticQuery, dataSetSchema, user);
+            }
+
+            return executeQuery(semanticQuery, user);
+        } finally {
+            if (traceScope.isActive()) {
+                TraceNode root = traceScope.finish();
+                traceScope.close();
+                persistTracePhase(chatQueryDataReq.getQueryId(), "QUERY_DATA", root);
+            } else {
+                traceScope.close();
+            }
         }
-
-        return executeQuery(semanticQuery, user);
     }
 
     private List<String> getFieldsFromSql(SemanticParseInfo parseInfo) {

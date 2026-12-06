@@ -1,6 +1,7 @@
 package com.tencent.supersonic.common.prompt;
 
 import com.alibaba.ttl.TransmittableThreadLocal;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.concurrent.Executor;
@@ -50,6 +51,7 @@ public final class PromptScopeContext {
         if (runnable == null) {
             return null;
         }
+        Runnable traceWrapped = PipelineTrace.wrap(runnable);
         ScopeState captured = HOLDER.get();
         return () -> {
             ScopeState previous = HOLDER.get();
@@ -59,7 +61,7 @@ public final class PromptScopeContext {
                 HOLDER.set(captured);
             }
             try {
-                runnable.run();
+                traceWrapped.run();
             } finally {
                 if (previous == null) {
                     HOLDER.remove();
@@ -74,6 +76,7 @@ public final class PromptScopeContext {
         if (supplier == null) {
             return null;
         }
+        Supplier<T> traceWrapped = PipelineTrace.wrap(supplier);
         ScopeState captured = HOLDER.get();
         return () -> {
             ScopeState previous = HOLDER.get();
@@ -83,7 +86,7 @@ public final class PromptScopeContext {
                 HOLDER.set(captured);
             }
             try {
-                return supplier.get();
+                return traceWrapped.get();
             } finally {
                 if (previous == null) {
                     HOLDER.remove();

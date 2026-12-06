@@ -97,13 +97,18 @@ const Chat: ForwardRefRenderFunction<any, Props> = (
 
   const updateAgentConfigMode = (agent: AgentType) => {
     const toolConfig = jsonParse(agent?.toolConfig, {});
-    const { simpleMode, debugMode } = toolConfig;
-    if (isBoolean(simpleMode)) {
-      setIsSimpleMode(simpleMode);
-    } else {
-      setIsSimpleMode(false);
-    }
-    if (isBoolean(debugMode)) {
+    const visualConfig = agent?.visualConfig;
+    const simpleMode = isBoolean(visualConfig?.enableSimpleMode)
+      ? visualConfig?.enableSimpleMode
+      : toolConfig.simpleMode;
+    const debugMode = isBoolean(visualConfig?.showDebugInfo)
+      ? visualConfig?.showDebugInfo
+      : toolConfig.debugMode;
+    const isSimple = isBoolean(simpleMode) ? simpleMode : false;
+    setIsSimpleMode(isSimple);
+    if (isSimple) {
+      setIsDebugMode(false);
+    } else if (isBoolean(debugMode)) {
       setIsDebugMode(debugMode);
     } else {
       setIsDebugMode(true);

@@ -10,6 +10,8 @@ import com.tencent.supersonic.common.pojo.QueryColumn;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.AuthType;
 import com.tencent.supersonic.common.pojo.enums.TaskStatusEnum;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
 import com.tencent.supersonic.headless.api.pojo.Dimension;
 import com.tencent.supersonic.headless.api.pojo.MetaFilter;
@@ -123,7 +125,12 @@ public class S2SemanticLayerService implements SemanticLayerService {
 
             // 2.query from cache
             String cacheKey = queryCache.getCacheKey(queryReq);
-            Object query = queryCache.query(queryReq, cacheKey);
+            Object query = PipelineTrace.span("EXECUTING", "QueryCacheLookup", "CACHE", () -> {
+                Object cached = queryCache.query(queryReq, cacheKey);
+                PipelineTrace.attr("cacheHit", cached != null);
+                PipelineTrace.summary(cached != null ? "命中查询缓存" : "未命中缓存");
+                return cached;
+            });
             if (Objects.nonNull(query)) {
                 log.info("cacheKey:{},query:{}", cacheKey,
                         StringUtils.normalizeSpace(query.toString()));
@@ -148,9 +155,22 @@ public class S2SemanticLayerService implements SemanticLayerService {
             // 4.execute query
             SemanticQueryResp queryResp = null;
             for (QueryExecutor queryExecutor : queryExecutors) {
-                if (queryExecutor.accept(queryStatement)) {
-                    queryResp = queryExecutor.execute(queryStatement);
-                    queryUtils.populateQueryColumns(queryResp, queryStatement.getSemanticSchema());
+                SemanticQueryResp execResp = PipelineTrace.callSpi("EXECUTING", queryExecutor,
+                        () -> queryExecutor.accept(queryStatement), () -> {
+                            SemanticQueryResp resp = queryExecutor.execute(queryStatement);
+                            queryUtils.populateQueryColumns(resp, queryStatement.getSemanticSchema());
+                            int rows = resp != null && resp.getResultList() != null
+                                    ? resp.getResultList().size() : 0;
+                            PipelineTrace.attr("rowCount", rows);
+                            PipelineTrace.sql("实际执行 SQL", queryStatement.getSql());
+                            PipelineTrace.summary("返回 " + rows + " 行");
+                            if (resp != null && StringUtils.isNotBlank(resp.getErrorMsg())) {
+                                PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                            }
+                            return resp;
+                        });
+                if (execResp != null) {
+                    queryResp = execResp;
                 }
             }
 

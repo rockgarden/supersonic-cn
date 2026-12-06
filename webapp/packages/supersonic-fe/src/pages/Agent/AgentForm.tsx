@@ -277,11 +277,24 @@ const AgentForm: React.FC<Props> = ({
   useEffect(() => {
     if (editAgent) {
       const config = jsonParse(editAgent.toolConfig, {});
+      const simpleMode =
+        typeof editAgent.visualConfig?.enableSimpleMode === 'boolean'
+          ? editAgent.visualConfig.enableSimpleMode
+          : config.simpleMode;
+      const debugMode =
+        typeof editAgent.visualConfig?.showDebugInfo === 'boolean'
+          ? editAgent.visualConfig.showDebugInfo
+          : config.debugMode;
       const initData = {
         ...editAgent,
         enableSearch: editAgent.enableSearch !== 0,
         enableFeedback: editAgent.enableFeedback === 1,
-        toolConfig: { ...defaultAgentConfig, ...config },
+        toolConfig: {
+          ...defaultAgentConfig,
+          ...config,
+          ...(typeof simpleMode === 'boolean' ? { simpleMode } : {}),
+          ...(typeof debugMode === 'boolean' ? { debugMode } : {}),
+        },
         visualConfig: {
           ...(editAgent.visualConfig || {}),
           promptProfile: editAgent.visualConfig?.promptProfile || '',
@@ -295,11 +308,16 @@ const AgentForm: React.FC<Props> = ({
       }
     } else {
       form.resetFields();
-      form.setFieldsValue({
+      const initData = {
+        toolConfig: { ...defaultAgentConfig },
         visualConfig: {
+          enableSimpleMode: defaultAgentConfig.simpleMode,
+          showDebugInfo: defaultAgentConfig.debugMode,
           promptProfile: '',
         },
-      });
+      };
+      form.setFieldsValue(initData);
+      setFormData(initData);
     }
     queryModelTypeList(editAgent?.chatAppConfig);
     queryLlmList();
@@ -424,6 +442,10 @@ const AgentForm: React.FC<Props> = ({
     setSaveLoading(true);
     try {
       const config = jsonParse(editAgent?.toolConfig, {});
+      const resolvedSimpleMode = values.toolConfig?.simpleMode === true;
+      const resolvedDebugMode = resolvedSimpleMode
+        ? false
+        : values.toolConfig?.debugMode !== false;
       const agent = {
         id: editAgent?.id,
         ...(editAgent || {}),
@@ -431,11 +453,14 @@ const AgentForm: React.FC<Props> = ({
         toolConfig: JSON.stringify({
           ...config,
           ...values.toolConfig,
-          debugMode: values.toolConfig?.simpleMode === true ? false : values.toolConfig?.debugMode,
+          simpleMode: resolvedSimpleMode,
+          debugMode: resolvedDebugMode,
         }) as any,
         visualConfig: {
           ...(editAgent?.visualConfig || {}),
           ...(values.visualConfig || {}),
+          enableSimpleMode: resolvedSimpleMode,
+          showDebugInfo: resolvedDebugMode,
           promptProfile: values.visualConfig?.promptProfile || '',
         },
         examples: examples.map((example) => example.question),
@@ -750,7 +775,7 @@ const AgentForm: React.FC<Props> = ({
               name={['toolConfig', 'debugMode']}
               label="开启调试信息"
               hidden={formData?.toolConfig?.simpleMode === true}
-              tooltip="包含Schema映射、SQL生成每阶段的关键信息"
+              tooltip="包含问答处理流水线各节点耗时、Prompt/响应、Schema映射、SQL演化与执行明细"
               valuePropName="checked"
               htmlFor=""
             >

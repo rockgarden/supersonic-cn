@@ -310,6 +310,50 @@ class DataInterpretProcessorTest {
         assertEquals("当前歌手总数为 6 位。", state.getVisibleText());
     }
 
+    @Test
+    void detectsMissingTimeFilterInRuleHints() {
+        String noWhereHint = DataInterpretHelper.detectMissingTimeFilterHint(
+                "2023年营收最高的是哪个公司",
+                "SELECT `公司名称` FROM `企业数据集` GROUP BY `公司名称` ORDER BY SUM(`营收`) DESC LIMIT 1");
+        assertTrue(noWhereHint.contains("CRITICAL"));
+        assertTrue(noWhereHint.contains("MISMATCH"));
+        assertTrue(noWhereHint.contains("2023年"));
+
+        String noYearInWhereHint = DataInterpretHelper.detectMissingTimeFilterHint(
+                "2023年营收最高的是哪个公司",
+                "SELECT `公司名称` FROM `企业数据集` WHERE `总部地点` = '美国' GROUP BY `公司名称`");
+        assertTrue(noYearInWhereHint.contains("CRITICAL"));
+
+        String validYearHint = DataInterpretHelper.detectMissingTimeFilterHint(
+                "2023年营收最高的是哪个公司",
+                "SELECT `公司名称` FROM `企业数据集` WHERE `财年` >= '2023' AND `财年` <= '2023' GROUP BY `公司名称`");
+        assertEquals("", validYearHint);
+
+        String noTimeQuestionHint = DataInterpretHelper.detectMissingTimeFilterHint(
+                "营收最高的是哪个公司",
+                "SELECT `公司名称` FROM `企业数据集` GROUP BY `公司名称` ORDER BY SUM(`营收`) DESC LIMIT 1");
+        assertEquals("", noTimeQuestionHint);
+    }
+
+    @Test
+    void buildSchemaContextIncludesCurrentDateAndLatestDataTimeFromExemplar() {
+        ExecuteContext ctx = buildExecuteContext(401L, 40, "去年营收最高的是哪个公司",
+                "SELECT `公司名称` FROM `企业数据集` WHERE `财年` >= '2024' AND `财年` <= '2024'",
+                List.of(buildColumn("公司名称", "company_name", null, "CATEGORY")),
+                List.of(Map.of("company_name", "英伟达")),
+                false);
+        com.tencent.supersonic.common.pojo.Text2SQLExemplar exemplar =
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.builder()
+                        .sideInfo("CurrentDate=[2026-12-06],LatestDataTime=[2024]")
+                        .build();
+        ctx.getParseInfo().getProperties()
+                .put(com.tencent.supersonic.common.pojo.Text2SQLExemplar.PROPERTY_KEY, exemplar);
+
+        String schemaContext = DataInterpretHelper.buildSchemaContext(ctx);
+        assertTrue(schemaContext.contains("CurrentDate: 2026-12-06"));
+        assertTrue(schemaContext.contains("LatestDataTime: 2024"));
+    }
+
     private static ExecuteContext buildExecuteContext(Long queryId, Integer chatId,
             String queryText, String sql, List<QueryColumn> columns,
             List<Map<String, Object>> rows, boolean streaming) {

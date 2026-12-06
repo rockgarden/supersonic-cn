@@ -3,6 +3,7 @@ package com.tencent.supersonic.headless.core.translator;
 import com.tencent.supersonic.common.calcite.SqlMergeWithUtils;
 import com.tencent.supersonic.common.jsqlparser.SqlSelectHelper;
 import com.tencent.supersonic.common.pojo.enums.EngineType;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import com.tencent.supersonic.headless.api.pojo.response.QueryState;
 import com.tencent.supersonic.headless.core.pojo.OntologyQuery;
 import com.tencent.supersonic.headless.core.pojo.QueryStatement;
@@ -29,12 +30,13 @@ public class DefaultSemanticTranslator implements SemanticTranslator {
             return;
         }
         for (QueryParser parser : ComponentFactory.getQueryParsers()) {
-            if (parser.accept(queryStatement)) {
-                log.debug("QueryConverter accept [{}]", parser.getClass().getName());
-                parser.parse(queryStatement);
-                if (!queryStatement.getStatus().equals(QueryState.SUCCESS)) {
-                    break;
-                }
+            PipelineTrace.runSpiThrowing("TRANSLATING", parser,
+                    () -> parser.accept(queryStatement), () -> {
+                        log.debug("QueryConverter accept [{}]", parser.getClass().getName());
+                        parser.parse(queryStatement);
+                    });
+            if (!queryStatement.getStatus().equals(QueryState.SUCCESS)) {
+                break;
             }
         }
         mergeOntologyQuery(queryStatement);
@@ -47,10 +49,15 @@ public class DefaultSemanticTranslator implements SemanticTranslator {
         }
 
         for (QueryOptimizer optimizer : ComponentFactory.getQueryOptimizers()) {
-            if (optimizer.accept(queryStatement)) {
-                optimizer.rewrite(queryStatement);
-            }
+            PipelineTrace.runSpiThrowing("TRANSLATING", optimizer,
+                    () -> optimizer.accept(queryStatement), () -> {
+                        String beforeSql = queryStatement.getSql();
+                        optimizer.rewrite(queryStatement);
+                        PipelineTrace.sqlDiff(optimizer.getClass().getSimpleName() + " SQL 优化",
+                                beforeSql, queryStatement.getSql());
+                    });
         }
+        PipelineTrace.sql("翻译物理 SQL", queryStatement.getSql());
         log.debug("translated query SQL: [{}]",
                 StringUtils.normalizeSpace(queryStatement.getSql()));
     }

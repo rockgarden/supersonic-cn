@@ -26,6 +26,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -86,10 +87,11 @@ public class LLMSqlCorrector extends BaseSemanticCorrector {
         Prompt prompt = generatePrompt(chatQueryContext, semanticParseInfo, chatApp.getPrompt(), exemplar);
 
         SemanticSql s2Sql = null;
+        long startTime = System.currentTimeMillis();
         try {
             s2Sql = extractor.generateSemanticSql(prompt.toUserMessage().singleText());
-            KeyPipelineLogUtils.logModelCall(keyPipelineLog, "LLMSqlCorrector",
-                    chatQueryContext.getRequest().getQueryText(), prompt.text(), s2Sql);
+            KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "LLMSqlCorrector",
+                    chatQueryContext.getRequest().getQueryText(), prompt.text(), s2Sql, startTime);
         } catch (Exception e) {
             log.warn("extractor.generateSemanticSql failed, trying raw text generation: {}", e.getMessage());
             try {
@@ -200,13 +202,20 @@ public class LLMSqlCorrector extends BaseSemanticCorrector {
             }
         }
 
+        String sideInfo = resolveSideInfo(chatQueryContext, semanticParseInfo, exemplar);
+        String schemaWithSideInfo = StringUtils.isNotBlank(sideInfo)
+                ? (StringUtils.isNotBlank(schema) ? schema + ", SideInfo:" + sideInfo : "SideInfo:" + sideInfo)
+                : schema;
+
         Map<String, Object> variable = new HashMap<>();
         variable.put("question", queryText);
         variable.put("query", queryText);
         variable.put("sql", currentSql);
         variable.put("inputSql", currentSql);
         variable.put("input_sql", currentSql);
-        variable.put("schema", schema);
+        variable.put("schema", schemaWithSideInfo);
+        variable.put("sideInfo", sideInfo);
+        variable.put("currentDate", LocalDate.now().toString());
 
         String effectiveTemplate = promptTemplate;
         if (StringUtils.isNotBlank(effectiveTemplate)) {
@@ -255,6 +264,23 @@ public class LLMSqlCorrector extends BaseSemanticCorrector {
             });
         }
         return SchemaLanguageDetector.detectProfile(terms);
+    }
+
+    private String resolveSideInfo(ChatQueryContext chatQueryContext,
+            SemanticParseInfo semanticParseInfo, Text2SQLExemplar exemplar) {
+        if (exemplar != null && StringUtils.isNotBlank(exemplar.getSideInfo())) {
+            return exemplar.getSideInfo().trim();
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("CurrentDate=[").append(LocalDate.now()).append("]");
+        if (chatQueryContext != null && semanticParseInfo != null
+                && semanticParseInfo.getDataSetId() != null) {
+            String latestDataTime = chatQueryContext.getLatestDataTime(semanticParseInfo.getDataSetId());
+            if (StringUtils.isNotBlank(latestDataTime)) {
+                sb.append(", LatestDataTime=[").append(latestDataTime).append("]");
+            }
+        }
+        return sb.toString();
     }
 
     private String cleanTableName(String table) {

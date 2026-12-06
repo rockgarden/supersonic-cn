@@ -18,6 +18,8 @@ import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
 import com.tencent.supersonic.common.pojo.enums.AppModule;
 import com.tencent.supersonic.common.pojo.enums.Text2SQLType;
 import com.tencent.supersonic.common.prompt.PromptRegistry;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.service.impl.ExemplarServiceImpl;
 import com.tencent.supersonic.common.util.ChatAppManager;
 import com.tencent.supersonic.common.util.ContextUtils;
@@ -242,9 +244,13 @@ public class NL2SQLParser implements ChatQueryParser {
 
             // try again with all semantic fields passed to LLM
             if (parseContext.getResponse().getState().equals(ParseResp.ParseState.FAILED)) {
-                queryNLReq.setSelectedParseInfo(null);
-                queryNLReq.setMapModeEnum(MapModeEnum.ALL);
-                doParse(queryNLReq, parseContext.getResponse());
+                PipelineTrace.span("PARSING", "FallbackAllFieldsRetry", "RULE", () -> {
+                    PipelineTrace.status(TraceNode.TraceStatus.FALLBACK);
+                    PipelineTrace.summary("常规映射解析失败，降级使用 MapModeEnum.ALL 全量字段重试");
+                    queryNLReq.setSelectedParseInfo(null);
+                    queryNLReq.setMapModeEnum(MapModeEnum.ALL);
+                    doParse(queryNLReq, parseContext.getResponse());
+                });
             }
         }
 
@@ -482,9 +488,13 @@ public class NL2SQLParser implements ChatQueryParser {
 
             // try again with all semantic fields passed to LLM
             if (parseContext.getResponse().getState().equals(ParseResp.ParseState.FAILED)) {
-                queryNLReq.setSelectedParseInfo(null);
-                queryNLReq.setMapModeEnum(MapModeEnum.ALL);
-                doParse(queryNLReq, parseContext.getResponse());
+                PipelineTrace.span("PARSING", "FallbackAllFieldsRetry", "RULE", () -> {
+                    PipelineTrace.status(TraceNode.TraceStatus.FALLBACK);
+                    PipelineTrace.summary("常规映射解析失败，降级使用 MapModeEnum.ALL 全量字段重试");
+                    queryNLReq.setSelectedParseInfo(null);
+                    queryNLReq.setMapModeEnum(MapModeEnum.ALL);
+                    doParse(queryNLReq, parseContext.getResponse());
+                });
             }
         }
 
@@ -514,7 +524,10 @@ public class NL2SQLParser implements ChatQueryParser {
             resp.getSelectedParses().addAll(parseResp.getSelectedParses());
         }
         resp.setState(parseResp.getState());
-        resp.setParseTimeCost(parseResp.getParseTimeCost());
+        if (parseResp.getParseTimeCost() != null) {
+            resp.getParseTimeCost().setSqlTime(
+                    resp.getParseTimeCost().getSqlTime() + parseResp.getParseTimeCost().getSqlTime());
+        }
         resp.setErrorMsg(parseResp.getErrorMsg());
         return parseResp;
     }
@@ -532,6 +545,10 @@ public class NL2SQLParser implements ChatQueryParser {
     private ChatParseResp newRespPreservingIntent(ChatParseResp previous) {
         ChatParseResp next = new ChatParseResp(previous == null ? null : previous.getQueryId());
         if (previous != null) {
+            if (previous.getParseTimeCost() != null) {
+                next.getParseTimeCost().setParseStartTime(
+                        previous.getParseTimeCost().getParseStartTime());
+            }
             next.setBizStatus(previous.getBizStatus());
             next.setAgentIntro(previous.getAgentIntro());
             next.setDataScopeIntro(previous.getDataScopeIntro());
@@ -542,21 +559,43 @@ public class NL2SQLParser implements ChatQueryParser {
     }
 
     void rewriteMultiTurn(ParseContext parseContext, QueryNLReq queryNLReq) {
+        PipelineTrace.span("PARSING", "MultiTurnRewrite", "RULE", () -> {
+            doRewriteMultiTurn(parseContext, queryNLReq);
+        });
+    }
+
+    private void doRewriteMultiTurn(ParseContext parseContext, QueryNLReq queryNLReq) {
         ChatApp chatApp = parseContext.getAgent().getChatAppConfig().get(APP_KEY_MULTI_TURN);
         if (Objects.isNull(chatApp) || !chatApp.isEnable()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("未开启多轮对话改写 (REWRITE_MULTI_TURN)");
             return;
         }
 
         List<QueryResp> historyQueries =
                 getHistoryQueries(parseContext.getRequest().getChatId(), 1);
         if (historyQueries.isEmpty()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("无历史问答记录，无需改写");
             return;
         }
         QueryResp lastQuery = historyQueries.get(0);
+        if (CollectionUtils.isEmpty(lastQuery.getParseInfos())
+                || lastQuery.getParseInfos().get(0) == null
+                || lastQuery.getParseInfos().get(0).getSqlInfo() == null) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.summary("上一轮对话无解析 SQL，无需改写");
+            return;
+        }
         SemanticParseInfo lastParseInfo = lastQuery.getParseInfos().get(0);
         String histSQL = lastParseInfo.getSqlInfo().getCorrectedS2SQL();
-        if (StringUtils.isBlank(histSQL)) // 优化性能,如果问答不是chat bi 则无需重写，因为数据都不全
+        if (StringUtils.isBlank(histSQL)) { // 优化性能,如果问答不是chat bi 则无需重写，因为数据都不全
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.summary("上一轮对话非数据查询（无 SQL），无需改写");
             return;
+        }
 
         ChatModelConfig modelConfig = chatApp.getChatModelId() == null ? null
                 : ModelConfigHelper.getChatModelConfig(chatApp);
@@ -566,6 +605,8 @@ public class NL2SQLParser implements ChatQueryParser {
                 || StringUtils.isBlank(modelConfig.getModelName())
                 || StringUtils.isBlank(chatApp.getPrompt())) {
             log.warn("REWRITE_MULTI_TURN skipped: enabled app has incomplete model configuration");
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("模型或提示词配置不完整，跳过改写");
             return;
         }
 
@@ -591,10 +632,20 @@ public class NL2SQLParser implements ChatQueryParser {
         ChatLanguageModel chatLanguageModel = ModelProvider.getChatModel(modelConfig);
         long startTime = System.currentTimeMillis();
         Response<AiMessage> response = chatLanguageModel.generate(prompt.toUserMessage());
-        String rewrittenQuery = response.content().text();
+        String rewrittenQuery = response == null || response.content() == null
+                ? null : StringUtils.trim(response.content().text());
         KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "QueryRewrite",
                 currentMapResult.getQueryText(), prompt.text(), response, startTime);
-        queryNLReq.setQueryText(rewrittenQuery);
+        PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+        PipelineTrace.attr("originalQuestion", currentMapResult.getQueryText());
+        PipelineTrace.attr("rewrittenQuestion", rewrittenQuery);
+        boolean unchanged = StringUtils.isBlank(rewrittenQuery)
+                || StringUtils.equals(rewrittenQuery, StringUtils.trim(currentMapResult.getQueryText()));
+        PipelineTrace.summary(unchanged
+                ? "改写后与原问题一致（保留原问题）" : "已改写: " + rewrittenQuery);
+        if (!unchanged) {
+            queryNLReq.setQueryText(rewrittenQuery);
+        }
         log.info("Last Query: {} Current Query: {}, Rewritten Query: {}", lastQuery.getQueryText(),
                 currentMapResult.getQueryText(), rewrittenQuery);
     }
@@ -654,24 +705,39 @@ public class NL2SQLParser implements ChatQueryParser {
 
     /** 意图节点执行多轮改写。仅在重写结果与原文本确实不同时返回新文本，否则返回 null。 */
     String rewriteMultiTurnIfNeeded(ParseContext parseContext, QueryNLReq queryNLReq) {
+        return PipelineTrace.span("PLANNING", "MultiTurnRewrite", "RULE",
+                () -> doRewriteMultiTurnIfNeeded(parseContext, queryNLReq));
+    }
+
+    private String doRewriteMultiTurnIfNeeded(ParseContext parseContext, QueryNLReq queryNLReq) {
         String original = parseContext.getRequest().getQueryText();
         ChatApp chatApp = parseContext.getAgent().getChatAppConfig()
                 .get(APP_KEY_MULTI_TURN);
         if (chatApp == null || !chatApp.isEnable()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("未开启多轮对话改写 (REWRITE_MULTI_TURN)");
             return null;
         }
         List<QueryResp> historyQueries =
                 getHistoryQueries(parseContext.getRequest().getChatId(), 1);
         if (historyQueries.isEmpty()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("无历史问答记录，无需改写");
             return null;
         }
         QueryResp lastQuery = historyQueries.get(0);
         if (lastQuery.getParseInfos() == null || lastQuery.getParseInfos().isEmpty()) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.summary("上一轮对话无解析信息，无需改写");
             return null;
         }
         SemanticParseInfo lastParseInfo = lastQuery.getParseInfos().get(0);
         if (lastParseInfo == null || lastParseInfo.getSqlInfo() == null
                 || StringUtils.isBlank(lastParseInfo.getSqlInfo().getCorrectedS2SQL())) {
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.summary("上一轮对话非数据查询（无 SQL），无需改写");
             return null;
         }
         ChatModelConfig modelConfig = chatApp.getChatModelId() == null ? null
@@ -682,6 +748,8 @@ public class NL2SQLParser implements ChatQueryParser {
                 || StringUtils.isBlank(modelConfig.getModelName())
                 || StringUtils.isBlank(chatApp.getPrompt())) {
             log.warn("REWRITE_MULTI_TURN skipped: enabled app has incomplete model configuration");
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("模型或提示词配置不完整，跳过改写");
             return null;
         }
         try {
@@ -689,6 +757,8 @@ public class NL2SQLParser implements ChatQueryParser {
             QueryNLReq rewriteReq = copyQueryRequest(queryNLReq);
             MapResp currentMapResult = chatLayerService.map(rewriteReq);
             if (currentMapResult == null) {
+                PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                PipelineTrace.summary("Schema 预映射返回空，跳过改写");
                 return null;
             }
             parseContext.cacheIntentMap(currentMapResult, rewriteReq.getQueryText(),
@@ -715,18 +785,25 @@ public class NL2SQLParser implements ChatQueryParser {
             Response<AiMessage> response =
                     chatLanguageModel.generate(prompt.toUserMessage());
             String rewrittenQuery = response == null || response.content() == null
-                    ? null : response.content().text();
+                    ? null : StringUtils.trim(response.content().text());
             KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "QueryRewrite",
                     currentMapResult.getQueryText(), prompt.text(), response, startTime);
+            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.attr("originalQuestion", original);
+            PipelineTrace.attr("rewrittenQuestion", rewrittenQuery);
             if (StringUtils.isNotBlank(rewrittenQuery)
-                    && !StringUtils.equals(rewrittenQuery, original)) {
+                    && !StringUtils.equals(rewrittenQuery, StringUtils.trim(original))) {
+                PipelineTrace.summary("已改写: " + rewrittenQuery);
                 log.info("Last Query: {} Current Query: {}, Rewritten Query: {}",
                         lastQuery.getQueryText(), currentMapResult.getQueryText(),
                         rewrittenQuery);
                 return rewrittenQuery;
             }
+            PipelineTrace.summary("改写后与原问题一致（保留原问题）");
             return null;
         } catch (Exception e) {
+            PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+            PipelineTrace.summary("多轮改写异常，回退原问题: " + e.getMessage());
             log.warn("REWRITE_MULTI_TURN failed during INTENT_ANALYSIS; "
                     + "continuing with the original question", e);
             return null;

@@ -5,6 +5,8 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -92,9 +94,48 @@ public class DataSetSchema implements Serializable {
         return dimensions.stream().anyMatch(this::isPartitionOrTimeDimension);
     }
 
+    /**
+     * Returns all partition/time dimensions in deterministic priority order:
+     * 1) explicit partition_time dimensions;
+     * 2) time dimensions with explicit DimensionTimeTypeParams (e.g. granularity);
+     * 3) time dimensions belonging to models with more metrics (fact-table time over entity attributes);
+     * 4) stable tie-break by id / name ascending (avoids random HashSet iteration order).
+     */
+    public List<SchemaElement> getTimeDimensions() {
+        if (dimensions == null || dimensions.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<Long, Long> metricCountByModel = new HashMap<>();
+        if (metrics != null) {
+            for (SchemaElement metric : metrics) {
+                if (metric != null && metric.getModel() != null) {
+                    metricCountByModel.merge(metric.getModel(), 1L, Long::sum);
+                }
+            }
+        }
+        Comparator<SchemaElement> priorityComparator = Comparator
+                .comparing((SchemaElement d) -> !d.isPartitionTime())
+                .thenComparing(d -> !hasExplicitTimeParams(d))
+                .thenComparing(d -> -metricCountByModel.getOrDefault(d.getModel(), 0L))
+                .thenComparing(SchemaElement::getId, Comparator.nullsLast(Long::compareTo))
+                .thenComparing(SchemaElement::getName, Comparator.nullsLast(String::compareTo));
+        return dimensions.stream()
+                .filter(this::isPartitionOrTimeDimension)
+                .sorted(priorityComparator)
+                .collect(Collectors.toList());
+    }
+
     public SchemaElement getPartitionDimension() {
-        return dimensions.stream().filter(SchemaElement::isPartitionTime).findFirst()
-                .orElseGet(() -> dimensions.stream().filter(this::isPartitionOrTimeDimension).findFirst().orElse(null));
+        List<SchemaElement> timeDimensions = getTimeDimensions();
+        return timeDimensions.isEmpty() ? null : timeDimensions.get(0);
+    }
+
+    private boolean hasExplicitTimeParams(SchemaElement dimension) {
+        if (dimension == null || dimension.getTypeParams() == null) {
+            return false;
+        }
+        return StringUtils.isNotBlank(dimension.getTypeParams().getTimeGranularity())
+                || StringUtils.isNotBlank(dimension.getTypeParams().getIsPrimary());
     }
 
     private boolean isPartitionOrTimeDimension(SchemaElement dimension) {
@@ -116,13 +157,14 @@ public class DataSetSchema implements Serializable {
     }
 
     public String getPartitionTimeFormat() {
-        for (SchemaElement dimension : dimensions) {
+        List<SchemaElement> timeDimensions = getTimeDimensions();
+        for (SchemaElement dimension : timeDimensions) {
             String partitionTimeFormat = dimension.getPartitionTimeFormat();
             if (StringUtils.isNotBlank(partitionTimeFormat)) {
                 return partitionTimeFormat;
             }
         }
-        for (SchemaElement dimension : dimensions) {
+        for (SchemaElement dimension : timeDimensions) {
             String timeFormat = dimension.getTimeFormat();
             if (StringUtils.isNotBlank(timeFormat)) {
                 return timeFormat;

@@ -21,6 +21,7 @@ outputContract:
 #Rules:
 1. ALWAYS preserve relevant entities, metrics, dimensions, filter values, and date ranges.
 2. ONLY respond with the rewritten question—no explanations or extra text.
+3. If #Current Question is already self-contained and does not depend on conversation history, return #Current Question verbatim without rephrasing.
 #Current Question: {{current_question}}
 #Current Mapped Schema: {{current_schema}}
 #History Question: {{history_question}}

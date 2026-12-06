@@ -232,6 +232,17 @@ ${executeErrorMsg}
               修正S2SQL
             </div>
           )}
+          {sqlInfo.translatedQuerySQL && sqlInfo.correctedQuerySQL && (
+            <div
+              className={`${tipPrefixCls}-content-option ${sqlType === 'translatedQuerySQL' ? `${tipPrefixCls}-content-option-active` : ''
+                }`}
+              onClick={() => {
+                setSqlType(sqlType === 'translatedQuerySQL' ? '' : 'translatedQuerySQL');
+              }}
+            >
+              语义翻译SQL
+            </div>
+          )}
           {sqlInfo.correctedQuerySQL && (
             <div
               className={`${tipPrefixCls}-content-option ${sqlType === 'correctedQuerySQL' ? `${tipPrefixCls}-content-option-active` : ''
@@ -251,7 +262,7 @@ ${executeErrorMsg}
                 setSqlType(sqlType === 'querySQL' ? '' : 'querySQL');
               }}
             >
-              {sqlInfo.correctedQuerySQL ? '最终执行SQL' : '最终执行SQL'}
+              最终执行SQL
             </div>
           )}
           <Button className={`${prefixCls}-export-log`} size="small" onClick={onExportLog}>

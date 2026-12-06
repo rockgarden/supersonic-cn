@@ -25,6 +25,7 @@ type Props = {
   integrateSystem?: string;
   parseTimeCost?: number;
   isDeveloper?: boolean;
+  isDebugMode?: boolean;
   onSelectParseInfo: (parseInfo: ChatContextType) => void;
   onSwitchEntity: (entityId: string) => void;
   onFiltersChange: (filters: FilterItemType[]) => void;
@@ -43,6 +44,7 @@ const ExpandParseTip: React.FC<Props> = ({
   integrateSystem,
   parseTimeCost,
   isDeveloper,
+  isDebugMode = true,
   onSelectParseInfo,
   onSwitchEntity,
   onFiltersChange,
@@ -184,7 +186,7 @@ const ExpandParseTip: React.FC<Props> = ({
     <div className={`${prefixCls}-title-bar`}>
       <div>
         意图确认
-        {!!parseTimeCost && isDeveloper && (
+        {!!parseTimeCost && isDeveloper && isDebugMode && (
           <span className={`${prefixCls}-title-tip`}>(耗时: {parseTimeCost}ms)</span>
         )}
       </div>

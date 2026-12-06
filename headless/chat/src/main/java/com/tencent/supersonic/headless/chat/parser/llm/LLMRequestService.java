@@ -72,6 +72,7 @@ public class LLMRequestService {
         }
 
         llmReq.setCurrentDate(DateUtils.getBeforeDate(0));
+        llmReq.setLatestDataTime(queryCtx.getLatestDataTime(dataSetId));
         llmReq.setTerms(getMappedTerms(queryCtx, dataSetId));
         llmReq.setSqlGenType(
                 LLMReq.SqlGenType.valueOf(parserConfig.getParameterValue(PARSER_STRATEGY_TYPE)));
@@ -151,7 +152,29 @@ public class LLMRequestService {
                 element -> SchemaElementType.DIMENSION.equals(element.getElement().getType()))
                 .map(SchemaElementMatch::getElement).collect(Collectors.toList());
 
+        List<SchemaElement> timeDimensions = getTimeDimensions(queryCtx, dataSetId);
+        for (SchemaElement timeDim : timeDimensions) {
+            if (timeDim == null) {
+                continue;
+            }
+            boolean containsTimeDim = dimensionElements.stream().anyMatch(dim -> dim != null
+                    && (Objects.equals(dim.getId(), timeDim.getId())
+                            || Objects.equals(dim.getName(), timeDim.getName())));
+            if (!containsTimeDim) {
+                dimensionElements.add(timeDim);
+            }
+        }
+
         return new ArrayList<>(dimensionElements);
+    }
+
+    protected List<SchemaElement> getTimeDimensions(@NotNull ChatQueryContext queryCtx, Long dataSetId) {
+        SemanticSchema semanticSchema = queryCtx.getSemanticSchema();
+        if (semanticSchema == null || semanticSchema.getDataSetSchemaMap() == null) {
+            return Collections.emptyList();
+        }
+        DataSetSchema dataSetSchema = semanticSchema.getDataSetSchemaMap().get(dataSetId);
+        return dataSetSchema == null ? Collections.emptyList() : dataSetSchema.getTimeDimensions();
     }
 
     protected SchemaElement getPartitionTime(@NotNull ChatQueryContext queryCtx, Long dataSetId) {

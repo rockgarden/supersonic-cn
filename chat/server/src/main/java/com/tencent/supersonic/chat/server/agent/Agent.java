@@ -70,6 +70,42 @@ public class Agent extends RecordInfo {
         return visualConfig == null ? null : visualConfig.getPromptProfile();
     }
 
+    /**
+     * Unified debug flag resolution:
+     * 1. simpleMode (visualConfig or toolConfig) forces debug off;
+     * 2. visualConfig.showDebugInfo takes precedence when explicitly set;
+     * 3. falls back to legacy toolConfig.debugMode;
+     * 4. defaults to true (consistent with frontend defaultAgentConfig).
+     */
+    public boolean isDebugEnabled() {
+        if (visualConfig != null && Boolean.TRUE.equals(visualConfig.getEnableSimpleMode())) {
+            return false;
+        }
+        Map<String, Object> toolMap = parseToolConfigMap();
+        if (toolMap != null && Boolean.TRUE.equals(toolMap.get("simpleMode"))) {
+            return false;
+        }
+        if (visualConfig != null && visualConfig.getShowDebugInfo() != null) {
+            return visualConfig.getShowDebugInfo();
+        }
+        if (toolMap != null && toolMap.get("debugMode") instanceof Boolean debugMode) {
+            return debugMode;
+        }
+        return true;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> parseToolConfigMap() {
+        if (toolConfig == null || toolConfig.isBlank()) {
+            return null;
+        }
+        try {
+            return JSONObject.parseObject(toolConfig, Map.class);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     public static boolean containsAllModel(Set<Long> detectViewIds) {
         return !CollectionUtils.isEmpty(detectViewIds) && detectViewIds.contains(-1L);
     }

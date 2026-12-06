@@ -5,9 +5,9 @@ import lombok.Data;
 @Data
 public class VisualConfig {
 
-    private boolean enableSimpleMode;
+    private Boolean enableSimpleMode;
 
-    private boolean showDebugInfo;
+    private Boolean showDebugInfo;
 
     /**
      * Optional Agent-level prompt profile override:

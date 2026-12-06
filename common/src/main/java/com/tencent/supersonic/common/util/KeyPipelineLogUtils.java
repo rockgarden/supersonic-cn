@@ -2,6 +2,7 @@ package com.tencent.supersonic.common.util;
 
 import com.tencent.supersonic.common.prompt.PromptTraceContext;
 import com.tencent.supersonic.common.prompt.RenderedPrompt;
+import com.tencent.supersonic.common.trace.PipelineTrace;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.function.Supplier;
@@ -17,7 +18,7 @@ public final class KeyPipelineLogUtils {
 
     public static void logModelCall(Logger log, String tag, String queryText, Object modelReq, Object modelResp) {
         String endLine = SEPARATOR + " [" + tag + "] LLM CALL END " + SEPARATOR;
-        log.info("{}", buildMessage(tag, queryText, modelReq, modelResp, endLine));
+        log.info("{}", buildMessage(tag, queryText, modelReq, modelResp, endLine, null));
     }
 
     /**
@@ -45,29 +46,37 @@ public final class KeyPipelineLogUtils {
         long cost = System.currentTimeMillis() - startTimeMillis;
         String endLine = LocalDateTime.now().format(TS_FORMAT) + " " + SEPARATOR + " [" + tag + "] LLM CALL END (cost: "
                 + cost + "ms) " + SEPARATOR;
-        log.info("{}", buildMessage(tag, queryText, modelReq, modelResp, endLine));
+        log.info("{}", buildMessage(tag, queryText, modelReq, modelResp, endLine, cost));
     }
 
     /**
      * 拼接完整日志消息体：BEGIN 分隔线 + queryText + modelReq + modelResp + endLine。 endLine
-     * 由调用方传入，区分是否带时间戳/耗时。
+     * 由调用方传入，区分是否带时间戳/耗时。同时在调试追踪开启时自动记录到 PipelineTrace。
      */
     private static String buildMessage(String tag, String queryText, Object modelReq, Object modelResp,
-            String endLine) {
+            String endLine, Long costMs) {
         StringBuilder message = new StringBuilder().append("\n").append(SEPARATOR).append(" [").append(tag)
                 .append("] LLM CALL BEGIN ").append(SEPARATOR);
         if (queryText != null) {
             message.append("\nqueryText: ").append(queryText);
         }
+        String promptMeta = null;
+        Object traceReq = modelReq;
         if (modelReq instanceof RenderedPrompt renderedPrompt) {
-            message.append("\npromptMeta: ").append(renderedPrompt.metaSummary());
+            promptMeta = renderedPrompt.metaSummary();
+            traceReq = renderedPrompt.getText();
+            message.append("\npromptMeta: ").append(promptMeta);
             message.append("\nmodelReq:\n").append(renderedPrompt.getText());
         } else {
             RenderedPrompt matched = PromptTraceContext.consumeIfMatches(modelReq);
             if (matched != null) {
-                message.append("\npromptMeta: ").append(matched.metaSummary());
+                promptMeta = matched.metaSummary();
+                message.append("\npromptMeta: ").append(promptMeta);
             }
             message.append("\nmodelReq:\n").append(modelReq);
+        }
+        if (PipelineTrace.isActive()) {
+            PipelineTrace.recordLlmCall(tag, queryText, promptMeta, traceReq, modelResp, costMs);
         }
         message.append("\nmodelResp:\n").append(modelResp).append("\n")
                 .append(endLine);

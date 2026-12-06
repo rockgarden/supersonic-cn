@@ -2,6 +2,8 @@ package com.tencent.supersonic.headless.chat.parser.llm;
 
 import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.ChatModelConfig;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.util.ContextUtils;
 import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
 import com.tencent.supersonic.headless.chat.ChatQueryContext;
@@ -77,9 +79,18 @@ public class LLMSqlParser implements SemanticParser {
 
         while (currentRetry <= maxRetries) {
             log.info("currentRetryRound:{}, start runText2SQL", currentRetry);
+            final int round = currentRetry;
             boolean shouldBumpTemperature = true;
             try {
-                LLMResp llmResp = requestService.runText2SQL(llmReq);
+                LLMResp llmResp = PipelineTrace.span("PARSING", "Text2SQLRound#" + round, "RULE",
+                        () -> {
+                            PipelineTrace.attr("retryRound", round);
+                            if (StringUtils.isNotBlank(llmReq.getRetryFeedback())) {
+                                PipelineTrace.artifact("Schema 校验重试反馈", "text",
+                                        llmReq.getRetryFeedback());
+                            }
+                            return requestService.runText2SQL(llmReq);
+                        });
                 if (Objects.nonNull(llmResp)) {
                     // deduplicate the S2SQL result list and build parserInfo
                     Map<String, LLMSqlResp> candidateSqlRespMap =
@@ -130,6 +141,8 @@ public class LLMSqlParser implements SemanticParser {
                         }
 
                         if (currentRetry < maxRetries) {
+                            PipelineTrace.attr("schemaValidationFailedRound#" + round,
+                                    firstUnmatchedFields);
                             llmReq.setRetryFeedback(S2SqlSchemaValidator.buildRetryFeedback(
                                     firstFailedSql, firstUnmatchedFields, llmReq));
                             String normalizedFailedSql = StringUtils.normalizeSpace(firstFailedSql);

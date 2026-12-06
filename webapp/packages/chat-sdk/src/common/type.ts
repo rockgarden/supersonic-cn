@@ -80,8 +80,41 @@ export type EntityDimensionType = {
 export type SqlInfoType = {
   parsedS2SQL: string;
   correctedS2SQL: string;
+  translatedQuerySQL?: string;
   querySQL: string;
   correctedQuerySQL?: string;
+};
+
+export type TraceStatusType = 'SUCCESS' | 'FAILED' | 'SKIPPED' | 'FALLBACK' | 'INTERCEPTED';
+
+export type TraceArtifactType = {
+  title: string;
+  type: 'sql' | 'sql_diff' | 'llm_io' | 'kv' | 'json' | 'text' | string;
+  data: any;
+};
+
+export type TraceNodeType = {
+  id: string;
+  stage: string;
+  name: string;
+  kind: string;
+  status: TraceStatusType;
+  startTime: number;
+  costMs: number;
+  summary?: string;
+  attrs?: Record<string, any>;
+  artifacts?: TraceArtifactType[];
+  error?: string;
+  children?: TraceNodeType[];
+};
+
+export type QueryDebugTraceRespType = {
+  queryId: number;
+  agentId?: number;
+  queryText?: string;
+  totalCostMs: number;
+  status: string;
+  phases: TraceNodeType[];
 };
 
 export type ChatContextType = {

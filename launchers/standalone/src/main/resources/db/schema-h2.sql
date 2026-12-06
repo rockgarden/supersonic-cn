@@ -598,3 +598,14 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
 );
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS temperature DOUBLE;
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS self_consistency_number INT;
+
+CREATE TABLE IF NOT EXISTS `s2_chat_debug_trace`
+(
+    `id`          BIGINT NOT NULL AUTO_INCREMENT,
+    `question_id` BIGINT NOT NULL,
+    `phase`       VARCHAR(32) NOT NULL,
+    `trace_json`  MEDIUMTEXT NOT NULL,
+    `create_time` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`)
+);
+CREATE INDEX IF NOT EXISTS `idx_debug_trace_question` ON `s2_chat_debug_trace` (`question_id`);

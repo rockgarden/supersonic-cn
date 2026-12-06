@@ -1,5 +1,7 @@
 package com.tencent.supersonic.headless.chat.query.llm.s2sql;
 
+import com.alibaba.fastjson.annotation.JSONField;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonValue;
 import com.google.common.collect.Lists;
 import com.tencent.supersonic.common.pojo.ChatApp;
@@ -23,8 +25,11 @@ public class LLMReq {
     private LLMSchema schema;
     private List<Term> terms;
     private String currentDate;
+    private String latestDataTime;
     private String priorExts;
     private SqlGenType sqlGenType;
+    @JsonIgnore
+    @JSONField(serialize = false)
     private Map<String, ChatApp> chatAppConfig;
     private String customPrompt;
     private List<Text2SQLExemplar> dynamicExemplars;

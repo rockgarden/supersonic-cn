@@ -5,6 +5,8 @@ import com.google.common.collect.Sets;
 import com.tencent.supersonic.common.pojo.Constants;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.TimeMode;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.util.ContextUtils;
 import com.tencent.supersonic.common.util.JsonUtil;
 import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
@@ -18,6 +20,7 @@ import com.tencent.supersonic.headless.api.pojo.request.SemanticQueryReq;
 import com.tencent.supersonic.headless.api.pojo.response.*;
 import com.tencent.supersonic.headless.chat.ChatQueryContext;
 import com.tencent.supersonic.headless.chat.corrector.LLMPhysicalSqlCorrector;
+import com.tencent.supersonic.headless.chat.corrector.LLMSqlCorrector;
 import com.tencent.supersonic.headless.chat.corrector.SemanticCorrector;
 import com.tencent.supersonic.headless.chat.mapper.SchemaMapper;
 import com.tencent.supersonic.headless.chat.parser.SemanticParser;
@@ -132,103 +135,178 @@ public class ChatWorkflowEngine {
     private void performMapping(ChatQueryContext queryCtx) {
         if (Objects.isNull(queryCtx.getMapInfo())
                 || MapUtils.isEmpty(queryCtx.getMapInfo().getDataSetElementMatches())) {
-            schemaMappers.forEach(mapper -> mapper.map(queryCtx));
+            PipelineTrace.span("MAPPING", "SchemaMapping", "RULE", () -> {
+                for (SchemaMapper mapper : schemaMappers) {
+                    PipelineTrace.runSpi("MAPPING", mapper, () -> true, () -> mapper.map(queryCtx));
+                }
+                if (queryCtx.isNoMatchingDataSet()) {
+                    PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                    PipelineTrace.summary("未命中相关数据集");
+                } else if (queryCtx.getMapInfo() != null) {
+                    Set<Long> matchedIds = queryCtx.getMapInfo().getMatchedDataSetInfos();
+                    PipelineTrace.attr("matchedDataSetIds", matchedIds);
+                    PipelineTrace.summary("命中数据集: " + matchedIds);
+                }
+            });
         }
     }
 
     private void performParsing(ChatQueryContext queryCtx) {
-        fillLatestDataTime(queryCtx);
-        semanticParsers.forEach(parser -> {
-            parser.parse(queryCtx);
-            log.debug("{} result:{}", parser.getClass().getSimpleName(),
-                    JsonUtil.toString(queryCtx));
+        PipelineTrace.span("PARSING", "SemanticParsing", "RULE", () -> {
+            fillLatestDataTime(queryCtx);
+            for (SemanticParser parser : semanticParsers) {
+                PipelineTrace.runSpi("PARSING", parser, () -> true, () -> {
+                    int beforeCount = queryCtx.getCandidateQueries().size();
+                    parser.parse(queryCtx);
+                    int added = queryCtx.getCandidateQueries().size() - beforeCount;
+                    if (added > 0) {
+                        PipelineTrace.summary("新增候选解析 " + added + " 条");
+                        SemanticParseInfo topAdded = queryCtx.getCandidateQueries()
+                                .get(beforeCount).getParseInfo();
+                        if (topAdded != null && topAdded.getSqlInfo() != null) {
+                            PipelineTrace.sql("解析 S2SQL", topAdded.getSqlInfo().getParsedS2SQL());
+                        }
+                    }
+                    log.debug("{} result:{}", parser.getClass().getSimpleName(),
+                            JsonUtil.toString(queryCtx));
+                });
+            }
+            PipelineTrace.attr("candidateCount", queryCtx.getCandidateQueries().size());
         });
     }
 
     private void performCorrecting(ChatQueryContext queryCtx) {
-        fillLatestDataTime(queryCtx);
-        List<SemanticQuery> candidateQueries = queryCtx.getCandidateQueries();
-        if (CollectionUtils.isNotEmpty(candidateQueries)) {
-            for (SemanticQuery semanticQuery : candidateQueries) {
-                for (SemanticCorrector corrector : semanticCorrectors) {
-                    corrector.correct(queryCtx, semanticQuery.getParseInfo());
-                    if (!ChatWorkflowState.S2SQL_CORRECTING
-                            .equals(queryCtx.getChatWorkflowState())) {
-                        break;
+        PipelineTrace.span("CORRECTING", "S2SqlCorrecting", "RULE", () -> {
+            fillLatestDataTime(queryCtx);
+            List<SemanticQuery> candidateQueries = queryCtx.getCandidateQueries();
+            if (CollectionUtils.isNotEmpty(candidateQueries)) {
+                for (int idx = 0; idx < candidateQueries.size(); idx++) {
+                    final boolean isTopCandidate = idx == 0;
+                    SemanticParseInfo parseInfo = candidateQueries.get(idx).getParseInfo();
+                    for (SemanticCorrector corrector : semanticCorrectors) {
+                        // 物理SQL修正仅在 TRANSLATING 之后执行，语义修正阶段禁止触发
+                        if (corrector instanceof LLMPhysicalSqlCorrector) {
+                            continue;
+                        }
+                        // LLM 语义修正仅针对自洽胜出的 Top-1 候选，避免对非胜出候选重复调用大模型
+                        if (!isTopCandidate && corrector instanceof LLMSqlCorrector) {
+                            if (PipelineTrace.isActive()) {
+                                PipelineTrace.span("CORRECTING",
+                                        corrector.getClass().getSimpleName(), "SPI", () -> {
+                                            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                                            PipelineTrace.summary("非 Top-1 候选，跳过 LLM 修正");
+                                        });
+                            }
+                            continue;
+                        }
+                        PipelineTrace.runSpi("CORRECTING", corrector, () -> true, () -> {
+                            String beforeSql = parseInfo != null && parseInfo.getSqlInfo() != null
+                                    ? StringUtils.defaultIfBlank(
+                                            parseInfo.getSqlInfo().getCorrectedS2SQL(),
+                                            parseInfo.getSqlInfo().getParsedS2SQL())
+                                    : null;
+                            corrector.correct(queryCtx, parseInfo);
+                            String afterSql = parseInfo != null && parseInfo.getSqlInfo() != null
+                                    ? parseInfo.getSqlInfo().getCorrectedS2SQL() : null;
+                            PipelineTrace.sqlDiff(
+                                    corrector.getClass().getSimpleName() + " 修正对比",
+                                    beforeSql, afterSql);
+                        });
+                        if (!ChatWorkflowState.S2SQL_CORRECTING
+                                .equals(queryCtx.getChatWorkflowState())) {
+                            break;
+                        }
                     }
                 }
-                SemanticParseInfo parseInfo = semanticQuery.getParseInfo();
-                if (parseInfo != null && parseInfo.getSqlInfo() != null
-                        && StringUtils.isNotBlank(parseInfo.getSqlInfo().getCorrectedS2SQL())) {
-                    parseInfo.getSqlInfo().setParsedS2SQL(parseInfo.getSqlInfo().getCorrectedS2SQL());
-                }
             }
-        }
+        });
     }
 
     private void performTranslating(ChatQueryContext queryCtx, ParseResp parseResult) {
-        List<SemanticParseInfo> semanticParseInfos = queryCtx.getCandidateQueries().stream()
-                .map(SemanticQuery::getParseInfo).collect(Collectors.toList());
-        List<String> errorMsg = new ArrayList<>();
-        if (StringUtils.isNotBlank(parseResult.getErrorMsg())) {
-            errorMsg.add(parseResult.getErrorMsg());
-        }
-        semanticParseInfos.forEach(parseInfo -> {
-            try {
-                SemanticQuery semanticQuery = QueryManager.createQuery(parseInfo.getQueryMode());
-                if (Objects.isNull(semanticQuery)) {
-                    return;
-                }
-                semanticQuery.setParseInfo(parseInfo);
-                SemanticQueryReq semanticQueryReq = semanticQuery.buildSemanticQueryReq();
-                SemanticLayerService queryService =
-                        ContextUtils.getBean(SemanticLayerService.class);
-                SemanticTranslateResp explain =
-                        queryService.translate(semanticQueryReq, queryCtx.getRequest().getUser());
-                if (explain.isOk()) {
-                    parseInfo.getSqlInfo().setQuerySQL(explain.getQuerySQL());
-                    parseResult.setState(ParseResp.ParseState.COMPLETED);
-                } else {
+        PipelineTrace.span("TRANSLATING", "SemanticTranslating", "SQL", () -> {
+            List<SemanticParseInfo> semanticParseInfos = queryCtx.getCandidateQueries().stream()
+                    .map(SemanticQuery::getParseInfo).collect(Collectors.toList());
+            List<String> errorMsg = new ArrayList<>();
+            if (StringUtils.isNotBlank(parseResult.getErrorMsg())) {
+                errorMsg.add(parseResult.getErrorMsg());
+            }
+            semanticParseInfos.forEach(parseInfo -> {
+                try {
+                    SemanticQuery semanticQuery = QueryManager.createQuery(parseInfo.getQueryMode());
+                    if (Objects.isNull(semanticQuery)) {
+                        return;
+                    }
+                    semanticQuery.setParseInfo(parseInfo);
+                    SemanticQueryReq semanticQueryReq = semanticQuery.buildSemanticQueryReq();
+                    SemanticLayerService queryService =
+                            ContextUtils.getBean(SemanticLayerService.class);
+                    SemanticTranslateResp explain =
+                            queryService.translate(semanticQueryReq, queryCtx.getRequest().getUser());
+                    if (explain.isOk()) {
+                        parseInfo.getSqlInfo().setTranslatedQuerySQL(explain.getQuerySQL());
+                        parseInfo.getSqlInfo().setQuerySQL(explain.getQuerySQL());
+                        parseResult.setState(ParseResp.ParseState.COMPLETED);
+                        PipelineTrace.summary("语义翻译成功");
+                    } else {
+                        parseResult.setState(ParseResp.ParseState.FAILED);
+                        PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                    }
+                    if (StringUtils.isNotBlank(explain.getErrMsg())) {
+                        errorMsg.add(explain.getErrMsg());
+                    }
+                    log.info(
+                            "SqlInfoProcessor results:\n"
+                                    + "Parsed S2SQL: {}\nCorrected S2SQL: {}\nQuery SQL: {}",
+                            StringUtils.normalizeSpace(parseInfo.getSqlInfo().getParsedS2SQL()),
+                            StringUtils.normalizeSpace(parseInfo.getSqlInfo().getCorrectedS2SQL()),
+                            StringUtils.normalizeSpace(parseInfo.getSqlInfo().getQuerySQL()));
+                } catch (Exception e) {
+                    log.warn("get sql info failed: {}", e.getMessage(), e);
                     parseResult.setState(ParseResp.ParseState.FAILED);
+                    PipelineTrace.status(TraceNode.TraceStatus.FAILED);
+                    String activeS2Sql = StringUtils.defaultIfBlank(
+                            parseInfo.getSqlInfo().getCorrectedS2SQL(),
+                            parseInfo.getSqlInfo().getParsedS2SQL());
+                    errorMsg.add(String.format("S2SQL:%s %s", activeS2Sql, e.getMessage()));
                 }
-                if (StringUtils.isNotBlank(explain.getErrMsg())) {
-                    errorMsg.add(explain.getErrMsg());
-                }
-                log.info(
-                        "SqlInfoProcessor results:\n"
-                                + "Parsed S2SQL: {}\nCorrected S2SQL: {}\nQuery SQL: {}",
-                        StringUtils.normalizeSpace(parseInfo.getSqlInfo().getParsedS2SQL()),
-                        StringUtils.normalizeSpace(parseInfo.getSqlInfo().getCorrectedS2SQL()),
-                        StringUtils.normalizeSpace(parseInfo.getSqlInfo().getQuerySQL()));
-            } catch (Exception e) {
-                log.warn("get sql info failed: {}", e.getMessage(), e);
-                parseResult.setState(ParseResp.ParseState.FAILED);
-                errorMsg.add(String.format("S2SQL:%s %s", parseInfo.getSqlInfo().getParsedS2SQL(),
-                        e.getMessage()));
+            });
+            if (!errorMsg.isEmpty()) {
+                parseResult.setErrorMsg(String.join("\n", errorMsg));
             }
         });
-        if (!errorMsg.isEmpty()) {
-            parseResult.setErrorMsg(String.join("\n", errorMsg));
-        }
     }
 
     private void performPhysicalSqlCorrecting(ChatQueryContext queryCtx) {
         List<SemanticQuery> candidateQueries = queryCtx.getCandidateQueries();
         if (CollectionUtils.isNotEmpty(candidateQueries)) {
-            for (SemanticQuery semanticQuery : candidateQueries) {
-                for (SemanticCorrector corrector : semanticCorrectors) {
-                    if (corrector instanceof LLMPhysicalSqlCorrector) {
-                        corrector.correct(queryCtx, semanticQuery.getParseInfo());
-                        // 如果物理SQL被修正了，更新querySQL为修正后的版本
-                        SemanticParseInfo parseInfo = semanticQuery.getParseInfo();
-                        if (StringUtils.isNotBlank(parseInfo.getSqlInfo().getCorrectedQuerySQL())) {
-                            parseInfo.getSqlInfo()
-                                    .setQuerySQL(parseInfo.getSqlInfo().getCorrectedQuerySQL());
-                            log.info("Physical SQL corrected and updated querySQL: {}",
-                                    parseInfo.getSqlInfo().getQuerySQL());
+            // 仅对 Top-1 候选执行物理 SQL 修正，避免对不执行的备选候选浪费 LLM 调用与耗时
+            SemanticQuery topQuery = candidateQueries.get(0);
+            for (SemanticCorrector corrector : semanticCorrectors) {
+                if (corrector instanceof LLMPhysicalSqlCorrector) {
+                    PipelineTrace.runSpi("CORRECTING", corrector, () -> true, () -> {
+                        SemanticParseInfo parseInfo = topQuery.getParseInfo();
+                        if (parseInfo == null || parseInfo.getSqlInfo() == null
+                                || StringUtils.isBlank(parseInfo.getSqlInfo().getQuerySQL())) {
+                            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                            PipelineTrace.summary("无待修正物理 SQL");
+                            return;
                         }
-                        break;
-                    }
+                        String beforeSql = parseInfo.getSqlInfo().getQuerySQL();
+                        if (StringUtils.isBlank(parseInfo.getSqlInfo().getTranslatedQuerySQL())) {
+                            parseInfo.getSqlInfo().setTranslatedQuerySQL(beforeSql);
+                        }
+                        // 清空旧值，避免模型返回 POSITIVE 时被历史脏数据覆写
+                        parseInfo.getSqlInfo().setCorrectedQuerySQL(null);
+                        corrector.correct(queryCtx, parseInfo);
+                        if (StringUtils.isNotBlank(parseInfo.getSqlInfo().getCorrectedQuerySQL())) {
+                            String afterSql = parseInfo.getSqlInfo().getCorrectedQuerySQL();
+                            parseInfo.getSqlInfo().setQuerySQL(afterSql);
+                            PipelineTrace.sqlDiff("物理 SQL 修正对比", beforeSql, afterSql);
+                            PipelineTrace.summary("物理 SQL 已优化");
+                            log.info("Physical SQL corrected and updated querySQL: {}", afterSql);
+                        }
+                    });
+                    break;
                 }
             }
         }
@@ -256,6 +334,11 @@ public class ChatWorkflowEngine {
     public String fillLatestDataTime(ChatQueryContext queryCtx, Long dataSetId) {
         if (queryCtx == null || dataSetId == null) {
             return null;
+        }
+        String cached = queryCtx.getDataSetIdToLatestDataTime() != null
+                ? queryCtx.getDataSetIdToLatestDataTime().get(dataSetId) : null;
+        if (StringUtils.isNotBlank(cached)) {
+            return cached;
         }
         try {
             if (queryCtx.getSemanticSchema() == null) {
@@ -293,6 +376,7 @@ public class ChatWorkflowEngine {
                     dataSetId, dataSetName, partitionBizName, latestDataTime);
             if (StringUtils.isNotBlank(latestDataTime)) {
                 queryCtx.setLatestDataTime(dataSetId, latestDataTime);
+                PipelineTrace.attr("latestDataTime#" + dataSetId, latestDataTime);
                 return latestDataTime;
             }
         } catch (Exception e) {

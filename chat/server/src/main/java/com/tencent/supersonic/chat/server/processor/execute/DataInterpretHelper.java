@@ -51,6 +51,14 @@ public final class DataInterpretHelper {
             "(?im)^\\s*(?:\\*{0,2})SUMMARY(?:\\*{0,2})\\s*[:：][ \\t]*\\r?\\n?");
     private static final Pattern WHERE_CLAUSE_PATTERN = Pattern.compile(
             "(?is)\\bWHERE\\b\\s+(.+?)(?=\\bGROUP\\s+BY\\b|\\bORDER\\s+BY\\b|\\bHAVING\\b|\\bLIMIT\\b|$)");
+    private static final Pattern EXPLICIT_YEAR_PATTERN = Pattern.compile(
+            "(?:(?<!\\d)(?:19|20)\\d{2}\\s*年|\\b(?:19|20)\\d{2}\\b)");
+    private static final Pattern FOUR_DIGIT_YEAR_PATTERN = Pattern.compile(
+            "(?<!\\d)(?:19|20)\\d{2}(?!\\d)");
+    private static final Pattern RELATIVE_TIME_PATTERN = Pattern.compile(
+            "(?i)(?:去年|前年|今年|上个月|上月|本月|这个月|昨天|前天|今天|近\\s*\\d+\\s*[天日月周季年]|最近\\s*\\d+\\s*[天日月周季年]"
+                    + "|\\blast\\s+(?:year|month|week|quarter|day)\\b"
+                    + "|\\bthis\\s+(?:year|month|week|quarter)\\b|\\byesterday\\b|\\btoday\\b)");
     private static final Pattern CJK_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]");
 
     private DataInterpretHelper() {
@@ -228,6 +236,14 @@ public final class DataInterpretHelper {
                 && StringUtils.isNotBlank(parseInfo.getDataSet().getName())) {
             parts.add("DataSet: " + parseInfo.getDataSet().getName());
         }
+        String currentDate = resolveCurrentDate(parseInfo);
+        if (StringUtils.isNotBlank(currentDate)) {
+            parts.add("CurrentDate: " + currentDate);
+        }
+        String latestDataTime = resolveLatestDataTime(parseInfo);
+        if (StringUtils.isNotBlank(latestDataTime)) {
+            parts.add("LatestDataTime: " + latestDataTime);
+        }
         QueryResult response = executeContext.getResponse();
         if (response != null && CollectionUtils.isNotEmpty(response.getQueryColumns())) {
             List<String> cols = new ArrayList<>();
@@ -251,6 +267,50 @@ public final class DataInterpretHelper {
             }
         }
         return String.join("; ", parts);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String extractExemplarSideInfo(SemanticParseInfo parseInfo) {
+        if (parseInfo == null || parseInfo.getProperties() == null) {
+            return null;
+        }
+        Object exemplarObj = parseInfo.getProperties().get(Text2SQLExemplar.PROPERTY_KEY);
+        if (exemplarObj instanceof Text2SQLExemplar exemplar) {
+            return exemplar.getSideInfo();
+        }
+        if (exemplarObj instanceof Map) {
+            Object raw = ((Map<String, Object>) exemplarObj).get("sideInfo");
+            return raw == null ? null : String.valueOf(raw);
+        }
+        return null;
+    }
+
+    private static String extractSideInfoTag(String sideInfo, String key) {
+        if (StringUtils.isBlank(sideInfo)) {
+            return null;
+        }
+        String prefix = key + "=[";
+        int idx = sideInfo.indexOf(prefix);
+        if (idx >= 0) {
+            int start = idx + prefix.length();
+            int end = sideInfo.indexOf(']', start);
+            if (end > start) {
+                return sideInfo.substring(start, end).trim();
+            }
+        }
+        return null;
+    }
+
+    private static String resolveCurrentDate(SemanticParseInfo parseInfo) {
+        String extracted = extractSideInfoTag(extractExemplarSideInfo(parseInfo), "CurrentDate");
+        if (StringUtils.isNotBlank(extracted)) {
+            return extracted;
+        }
+        return java.time.LocalDate.now().toString();
+    }
+
+    private static String resolveLatestDataTime(SemanticParseInfo parseInfo) {
+        return extractSideInfoTag(extractExemplarSideInfo(parseInfo), "LatestDataTime");
     }
 
     public static String formatDataForInterpret(ExecuteContext executeContext, int maxRows) {
@@ -350,7 +410,41 @@ public final class DataInterpretHelper {
                 }
             }
         }
+        String missingTimeHint = detectMissingTimeFilterHint(
+                resolveQuestion(executeContext), resolveSql(executeContext));
+        if (StringUtils.isNotBlank(missingTimeHint)) {
+            hints.add(missingTimeHint);
+        }
         return String.join(" ", hints);
+    }
+
+    static String detectMissingTimeFilterHint(String question, String sql) {
+        if (StringUtils.isBlank(question) || StringUtils.isBlank(sql)) {
+            return "";
+        }
+        Matcher yearMatcher = EXPLICIT_YEAR_PATTERN.matcher(question);
+        String explicitYearExpr = yearMatcher.find() ? yearMatcher.group().trim() : null;
+        Matcher relMatcher = RELATIVE_TIME_PATTERN.matcher(question);
+        String relativeTimeExpr = relMatcher.find() ? relMatcher.group().trim() : null;
+        if (explicitYearExpr == null && relativeTimeExpr == null) {
+            return "";
+        }
+        Matcher whereMatcher = WHERE_CLAUSE_PATTERN.matcher(sql);
+        if (!whereMatcher.find()) {
+            String timeExpr = explicitYearExpr != null ? explicitYearExpr : relativeTimeExpr;
+            return "CRITICAL: The question specifies a time constraint ('" + timeExpr
+                    + "'), but the executed SQL has NO WHERE clause to filter by time. "
+                    + "The result reflects unfiltered/all-time data, so you MUST classify as "
+                    + "STATUS: MISMATCH (RELEVANCE: PARTIAL) and must NOT claim the result is for '"
+                    + timeExpr + "'.";
+        }
+        String whereClause = whereMatcher.group(1);
+        if (explicitYearExpr != null && !FOUR_DIGIT_YEAR_PATTERN.matcher(whereClause).find()) {
+            return "CRITICAL: The question specifies year '" + explicitYearExpr
+                    + "', but the SQL WHERE clause contains no year filter. "
+                    + "Verify carefully and classify as STATUS: MISMATCH if the time constraint is missing.";
+        }
+        return "";
     }
 
     private static List<String> findAllNullMetricColumns(List<QueryColumn> columns,

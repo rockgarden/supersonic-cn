@@ -25,6 +25,7 @@ type Props = {
   data?: MsgDataType;
   triggerResize?: boolean;
   isDeveloper?: boolean;
+  isDebugMode?: boolean;
   isSimpleMode?: boolean;
 };
 
@@ -42,6 +43,7 @@ const ExecuteItem: React.FC<Props> = ({
   data,
   triggerResize,
   isDeveloper,
+  isDebugMode = true,
   isSimpleMode,
 }) => {
   const prefixCls = `${PREFIX_CLS}-item`;
@@ -94,7 +96,7 @@ const ExecuteItem: React.FC<Props> = ({
             </a>
           </Space>
         )}
-        {!!data?.queryTimeCost && isDeveloper && (
+        {!!data?.queryTimeCost && isDeveloper && isDebugMode && (
           <span className={`${prefixCls}-title-tip`}>(耗时: {data.queryTimeCost}ms)</span>
         )}
       </>,
@@ -124,7 +126,7 @@ const ExecuteItem: React.FC<Props> = ({
           >
             <div>
               {titlePrefix}查询
-              {!!data?.queryTimeCost && isDeveloper && (
+              {!!data?.queryTimeCost && isDeveloper && isDebugMode && (
                 <span className={`${prefixCls}-title-tip`}>(耗时: {data.queryTimeCost}ms)</span>
               )}
             </div>

@@ -5,6 +5,7 @@ import {
   HistoryType,
   MsgDataType,
   ParseDataType,
+  QueryDebugTraceRespType,
   SearchRecommendItem,
 } from '../common/type';
 import { isMobile } from '../utils/utils';
@@ -158,6 +159,12 @@ export function querySimilarQuestions(queryId: number) {
 
 export function deleteQuery(queryId: number) {
   return axios.delete<any>(`${prefix}/chat/manage/${queryId}`);
+}
+
+export function getDebugTrace(queryId: number) {
+  return axios.get<QueryDebugTraceRespType, Result<QueryDebugTraceRespType>>(
+    `${prefix}/chat/query/${queryId}/debugTrace`
+  );
 }
 
 export function queryEntities(entityId: string | number, modelId: number) {

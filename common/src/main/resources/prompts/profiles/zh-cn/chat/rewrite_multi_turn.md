@@ -25,6 +25,7 @@ outputContract:
 # 规则
 1. 完整保留相关的实体、指标、维度、筛选值与时间范围，不要遗漏或臆造条件。
 2. 仅输出改写后的问题文本，不要输出解释说明或多余前后缀。
+3. 如果本轮问题本身已经语义完整、不依赖历史上下文或不存在指代省略，必须原样输出 #Current Question，不要改写措辞。
 
 #Current Question: {{current_question}}
 #Current Mapped Schema: {{current_schema}}

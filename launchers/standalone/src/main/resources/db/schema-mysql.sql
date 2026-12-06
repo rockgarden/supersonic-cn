@@ -579,3 +579,14 @@ CREATE TABLE IF NOT EXISTS `s2_chat_app_config` (
     CONSTRAINT `uk_chat_app_version` UNIQUE (`agent_id`, `app_key`, `version`),
     CONSTRAINT `uk_chat_app_active` UNIQUE (`agent_id`, `app_key`, `active_flag`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `s2_chat_debug_trace`
+(
+    `id`          bigint(20) NOT NULL AUTO_INCREMENT,
+    `question_id` bigint(20) NOT NULL,
+    `phase`       varchar(32) NOT NULL,
+    `trace_json`  mediumtext NOT NULL,
+    `create_time` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    KEY `idx_debug_trace_question` (`question_id`)
+) ENGINE = InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

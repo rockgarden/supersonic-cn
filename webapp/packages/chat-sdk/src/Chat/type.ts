@@ -92,6 +92,11 @@ export type AgentType = {
   enableSearch: number;
   enableFeedback: number;
   toolConfig: string;
+  visualConfig?: {
+    enableSimpleMode?: boolean;
+    showDebugInfo?: boolean;
+    promptProfile?: string;
+  };
   modelConfig: {
     provider: string;
     baseUrl: string;
