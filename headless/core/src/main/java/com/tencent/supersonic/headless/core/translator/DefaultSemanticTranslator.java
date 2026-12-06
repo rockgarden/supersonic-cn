@@ -39,10 +39,14 @@ public class DefaultSemanticTranslator implements SemanticTranslator {
                 break;
             }
         }
-        mergeOntologyQuery(queryStatement);
-
-        if (StringUtils.isNotBlank(queryStatement.getSqlQuery().getSimplifiedSql())) {
+        if (!queryStatement.getStatus().equals(QueryState.SUCCESS)) {
+            throw new RuntimeException("parse exception: " + queryStatement.getErrMsg());
+        }
+        if (queryStatement.getSqlQuery() != null
+                && StringUtils.isNotBlank(queryStatement.getSqlQuery().getSimplifiedSql())) {
             queryStatement.setSql(queryStatement.getSqlQuery().getSimplifiedSql());
+        } else {
+            mergeOntologyQuery(queryStatement);
         }
         if (StringUtils.isBlank(queryStatement.getSql())) {
             throw new RuntimeException("parse exception: " + queryStatement.getErrMsg());

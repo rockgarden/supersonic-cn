@@ -23,7 +23,7 @@ outputContract:
 2.ALWAYS specify time range using `>`,`<`,`>=`,`<=` operator.
 3.DO NOT include time range in the where clause if not explicitly expressed in the `Question`; conversely, whenever a specific year, date, or relative time IS mentioned in `Question`, you MUST add the corresponding `WHERE` time filter using `PartitionTimeField` (or the relevant time dimension).
 4.DO NOT calculate date range using functions.
-5.ALWAYS use `with` statement if nested aggregation is needed.
+5.Use a single flat `SELECT` query by default; ONLY use a `WITH` (CTE) clause when multi-level/nested aggregation or multi-step intermediate calculation is genuinely required (do NOT wrap simple single-level filtering or aggregation in a redundant `WITH base_data` CTE).
 6.ALWAYS enclose alias declared by `AS` command in underscores.
 7.Alias created by `AS` command must be in the same language as the `Question`.
 8.Always use the exact standard table and column names declared in `Schema` (e.g. from <FieldName ALIAS '...'> use `FieldName`). NEVER translate non-English/Chinese table or column names into English, NEVER use the ALIAS string as column name in SQL, and ALWAYS wrap non-ASCII table/column names in backticks (e.g. `数据日期`, `访问次数`).

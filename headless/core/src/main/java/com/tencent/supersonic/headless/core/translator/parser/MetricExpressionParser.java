@@ -37,7 +37,9 @@ public class MetricExpressionParser implements QueryParser {
         SqlQuery sqlQuery = queryStatement.getSqlQuery();
         OntologyQuery ontologyQuery = queryStatement.getOntologyQuery();
 
+        sqlQuery.setPreMetricExprSql(sqlQuery.getSql());
         Map<String, String> bizName2Expr = getMetricExpressions(semanticSchema, ontologyQuery);
+        sqlQuery.setMetricExprMap(bizName2Expr);
         if (!CollectionUtils.isEmpty(bizName2Expr)) {
             String sql = SqlReplaceHelper.replaceSqlByExpression(sqlQuery.getTable(),
                     sqlQuery.getSql(), bizName2Expr);

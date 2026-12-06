@@ -26,7 +26,7 @@ Given the user's question, the executed semantic SQL (if provided), schema conte
 #Rules:
 1. ALWAYS write `WARNING` (when not `NONE`) and `SUMMARY` in the EXACT same language as `#Question`.
 2. NEVER fabricate numbers, business conclusions, or units that do not appear in `#Data` or `#SchemaContext`.
-3. Respect `#RuleHints` (e.g., if results are truncated by LIMIT or row cap, do NOT treat them as complete totals).
+3. Respect `#RuleHints` (e.g., if results are truncated by LIMIT or row cap, do NOT treat them as complete totals). Note that `#SQL` is semantic-layer SQL (S2SQL): derived/ratio/per-capita metrics wrapped in `SUM(...)` or `AVG(...)` in S2SQL are automatically expanded to their canonical semantic formula (e.g., numerator/denominator) during physical execution, so do NOT raise a `WARNING` solely because of that S2SQL wrapper syntax.
 4. Classify strictly:
    - `STATUS: PASS` (`RELEVANCE: HIGH`): SQL and data accurately answer `#Question` with no material discrepancy.
    - `STATUS: WARNING` (`RELEVANCE: HIGH` or `PARTIAL`): Broadly relevant, but has caveats (e.g., LIMIT truncation, minor time/filter difference, partial metrics, or null values).

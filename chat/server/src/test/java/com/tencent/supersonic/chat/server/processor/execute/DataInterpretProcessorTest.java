@@ -354,6 +354,31 @@ class DataInterpretProcessorTest {
         assertTrue(schemaContext.contains("LatestDataTime: 2024"));
     }
 
+    @Test
+    void detectsSemanticMetricExpansionHintForWrappedDerivedRatioMetric() {
+        QueryColumn pvAvgCol = buildColumn("人均访问次数", "人均访问次数", "次", "NUMBER");
+        pvAvgCol.setMetricBizName("pv_avg");
+        pvAvgCol.setComment("每个用户平均访问的次数");
+        QueryColumn stayCol = buildColumn("总停留时长", "总停留时长", "小时", "NUMBER");
+        stayCol.setMetricBizName("stay_hours");
+
+        ExecuteContext ctx = buildExecuteContext(402L, 41,
+                "最近14天 sales 部门的人均访问次数和总停留时长",
+                "SELECT SUM(`人均访问次数`) AS `人均访问次数`, SUM(`停留时长`) AS `总停留时长` "
+                        + "FROM `超音数数据集` WHERE `部门` = 'sales' AND `数据日期` >= '2026-11-23'",
+                List.of(pvAvgCol, stayCol),
+                List.of(Map.of("人均访问次数", 35, "总停留时长", 52.82)),
+                false);
+        ctx.getParseInfo().getSqlInfo().setQuerySQL(
+                "WITH s2_fact_1 AS (SELECT count(1) / count(DISTINCT user_name) AS _m_1 FROM s2_base_1) "
+                        + "SELECT s2_fact_1._m_1 AS `人均访问次数` FROM s2_fact_1");
+
+        String hints = DataInterpretHelper.buildRuleHints(ctx, 20);
+        assertTrue(hints.contains("人均访问次数"));
+        assertTrue(hints.contains("canonical semantic formula"));
+        assertTrue(hints.contains("Do NOT emit a WARNING"));
+    }
+
     private static ExecuteContext buildExecuteContext(Long queryId, Integer chatId,
             String queryText, String sql, List<QueryColumn> columns,
             List<Map<String, Object>> rows, boolean streaming) {

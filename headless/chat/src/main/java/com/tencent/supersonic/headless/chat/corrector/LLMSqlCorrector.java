@@ -44,7 +44,7 @@ public class LLMSqlCorrector extends BaseSemanticCorrector {
 
     public LLMSqlCorrector() {
         ChatAppManager.register(APP_KEY, ChatApp.builder().prompt(INSTRUCTION).name("语义SQL修正")
-                .appModule(AppModule.CHAT).description("通过大模型对解析S2SQL做二次修正").enable(false).build());
+                .appModule(AppModule.CHAT).description("通过大模型对解析S2SQL做二次修正").enable(true).build());
     }
 
     @Data

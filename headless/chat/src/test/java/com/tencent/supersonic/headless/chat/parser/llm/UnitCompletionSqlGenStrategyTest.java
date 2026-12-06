@@ -95,6 +95,42 @@ class UnitCompletionSqlGenStrategyTest {
         assertEquals(2, parsed.size());
     }
 
+    @Test
+    void infersExplicitUnitFromMetricBizNameDeterministicallyWithoutCallingLlm() {
+        AtomicInteger llmCalls = new AtomicInteger();
+        UnitCompletionSqlGenStrategy strategy = new UnitCompletionSqlGenStrategy() {
+            @Override
+            protected ChatLanguageModel getChatLanguageModel(
+                    com.tencent.supersonic.common.pojo.ChatModelConfig chatModelConfig) {
+                llmCalls.incrementAndGet();
+                return mock(ChatLanguageModel.class);
+            }
+        };
+        strategy.clearCache();
+
+        Map<String, Object> stayCol = field("3", "总停留时长", "总停留时长", "NUMBER", null);
+        stayCol.put("metricBizName", "stay_hours");
+        Map<String, Object> latencyCol = field("4", "cost_ms", "平均耗时", "NUMBER", null);
+        Map<String, Object> enStayCol = field("5", "stay_hours", "Total Stay", "NUMBER", null);
+
+        List<Map<String, Object>> fields = new ArrayList<>();
+        fields.add(stayCol);
+        fields.add(latencyCol);
+        fields.add(enStayCol);
+
+        List<Map<String, Object>> result = strategy.completeFieldUnits(fields);
+        assertEquals(0, llmCalls.get());
+        assertEquals("小时", result.get(0).get("unit"));
+        assertEquals("毫秒", result.get(1).get("unit"));
+        assertEquals("hours", result.get(2).get("unit"));
+
+        // Ambiguous suffixes like _min (minimum) or _hr (HR) must NOT be misclassified deterministically
+        assertNull(UnitCompletionSqlGenStrategy.inferDeterministicUnit(
+                field("6", "price_min", "最低价格", "NUMBER", null)));
+        assertNull(UnitCompletionSqlGenStrategy.inferDeterministicUnit(
+                field("7", "count_hr", "HR人数", "NUMBER", null)));
+    }
+
     private static Map<String, Object> field(String modelId, String bizName, String name,
             String showType, String unit) {
         Map<String, Object> map = new HashMap<>();

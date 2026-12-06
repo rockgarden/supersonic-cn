@@ -1,6 +1,6 @@
 import React, { ReactNode } from 'react';
 import { ChatContextType, DateInfoType, EntityInfoType, FilterItemType } from '../../common/type';
-import { Button, DatePicker, Row, Col } from 'antd';
+import { Button, DatePicker, Row, Col, Tooltip } from 'antd';
 import { CheckCircleFilled, CloseCircleFilled, ReloadOutlined } from '@ant-design/icons';
 import Loading from './Loading';
 import FilterItem from './FilterItem';
@@ -217,8 +217,68 @@ const ParseTip: React.FC<Props> = ({
 
   const { type: agentType } = properties || {};
 
+  const getCandidateSwitcherNode = () => {
+    if (parseInfoOptions.length <= 1) {
+      return null;
+    }
+    return (
+      <div className={`${prefixCls}-tip-item`}>
+        <div className={`${prefixCls}-tip-item-name`}>解析方案：</div>
+        <div className={`${prefixCls}-candidate-options`}>
+          {parseInfoOptions.map((option, index) => {
+            const isActive =
+              currentParseInfo?.id !== undefined
+                ? option.id === currentParseInfo.id
+                : index === 0;
+            const sqlPreview =
+              option.sqlInfo?.correctedS2SQL ||
+              option.sqlInfo?.parsedS2SQL ||
+              option.sqlInfo?.querySQL ||
+              '';
+            const tooltipTitle = [
+              option.dataSet?.name ? `数据集：${option.dataSet.name}` : '',
+              sqlPreview,
+            ]
+              .filter(Boolean)
+              .join('\n');
+            const optionBtn = (
+              <button
+                type="button"
+                key={option.id ?? index}
+                className={classNames(`${prefixCls}-candidate-option`, {
+                  [`${prefixCls}-content-option-active`]: isActive,
+                })}
+                aria-pressed={isActive}
+                onClick={() => {
+                  if (!isActive) {
+                    onSelectParseInfo(option);
+                  }
+                }}
+              >
+                方案 {index + 1}
+              </button>
+            );
+            return tooltipTitle ? (
+              <Tooltip
+                key={option.id ?? index}
+                title={
+                  <div style={{ whiteSpace: 'pre-wrap', maxWidth: 360 }}>{tooltipTitle}</div>
+                }
+              >
+                {optionBtn}
+              </Tooltip>
+            ) : (
+              optionBtn
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const tipNode = (
     <div className={`${prefixCls}-tip`}>
+      {getCandidateSwitcherNode()}
       {getTipNode({ parseInfo: currentParseInfo, dimensionFilters, entityInfo })}
       {!(!!agentType && queryMode !== 'LLM_S2SQL') && getFiltersNode()}
     </div>

@@ -26,9 +26,11 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @Service
 @Slf4j
@@ -36,6 +38,7 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
 
     public static final String UNIT_COMPLETION_APP_KEY = "UNIT_COMPLETION_PARSER";
     private static final String NO_UNIT_SENTINEL = "__NO_UNIT__";
+    private static final Pattern CJK_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]");
 
     private final Cache<String, String> unitCache = CacheBuilder.newBuilder()
             .maximumSize(2000)
@@ -102,6 +105,12 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
                 if (!NO_UNIT_SENTINEL.equals(cachedUnit)) {
                     field.put("unit", cachedUnit);
                 }
+                continue;
+            }
+            String deterministicUnit = inferDeterministicUnit(field);
+            if (StringUtils.isNotBlank(deterministicUnit)) {
+                field.put("unit", deterministicUnit);
+                unitCache.put(cacheKey, deterministicUnit);
                 continue;
             }
             uncachedIndexes.add(i);
@@ -194,9 +203,73 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
 
     static String buildUnitCacheKey(Map<String, Object> field) {
         String modelId = field.get("modelId") == null ? "" : String.valueOf(field.get("modelId"));
+        String metricBizName = field.get("metricBizName") == null
+                ? "" : String.valueOf(field.get("metricBizName"));
         String bizName = field.get("bizName") == null ? "" : String.valueOf(field.get("bizName"));
         String name = field.get("name") == null ? "" : String.valueOf(field.get("name"));
-        return modelId + "|" + bizName + "|" + name;
+        return modelId + "|" + metricBizName + "|" + bizName + "|" + name;
+    }
+
+    /**
+     * Deterministic 0ms unit inference from explicit unit tokens in metricBizName / bizName
+     * (e.g., stay_hours -> 小时, cost_ms -> 毫秒, duration_sec -> 秒, win_rate_pct -> %).
+     */
+    static String inferDeterministicUnit(Map<String, Object> field) {
+        if (field == null) {
+            return null;
+        }
+        String name = field.get("name") == null ? "" : String.valueOf(field.get("name"));
+        boolean chinese = CJK_PATTERN.matcher(name).find();
+        String[] candidates = new String[] {
+                field.get("metricBizName") == null ? "" : String.valueOf(field.get("metricBizName")),
+                field.get("bizName") == null ? "" : String.valueOf(field.get("bizName"))
+        };
+        for (String raw : candidates) {
+            if (StringUtils.isBlank(raw)) {
+                continue;
+            }
+            String normalized = raw.replaceAll("([a-z0-9])([A-Z])", "$1_$2")
+                    .toLowerCase(Locale.ROOT);
+            String[] tokens = normalized.split("[^a-z0-9]+");
+            if (tokens.length == 0) {
+                continue;
+            }
+            String last = tokens[tokens.length - 1];
+            switch (last) {
+                case "hours":
+                case "hour":
+                case "hrs":
+                    return chinese ? "小时" : "hours";
+                case "minutes":
+                case "minute":
+                case "mins":
+                    return chinese ? "分钟" : "min";
+                case "seconds":
+                case "second":
+                case "secs":
+                case "sec":
+                    return chinese ? "秒" : "sec";
+                case "millis":
+                case "milliseconds":
+                case "ms":
+                    return chinese ? "毫秒" : "ms";
+                case "days":
+                    return chinese ? "天" : "days";
+                case "pct":
+                case "percent":
+                case "percentage":
+                    return "%";
+                case "gb":
+                    return "GB";
+                case "mb":
+                    return "MB";
+                case "kb":
+                    return "KB";
+                default:
+                    break;
+            }
+        }
+        return null;
     }
 
     void clearCache() {

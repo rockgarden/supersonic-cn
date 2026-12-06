@@ -74,7 +74,7 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
     public DataInterpretProcessor() {
         ChatAppManager.register(APP_KEY, ChatApp.builder().prompt(INSTRUCTION).name("结果数据解读")
                 .appModule(AppModule.CHAT).description("通过大模型对结果数据做相关性校验与提炼总结")
-                .enable(false).build());
+                .enable(true).build());
     }
 
     public static String getTextSummary(Long queryId) {

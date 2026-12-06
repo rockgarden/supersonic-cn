@@ -364,6 +364,29 @@
     row-gap: 4px;
   }
 
+  &-candidate-options {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  &-candidate-option {
+    padding: 1px 8px;
+    border: 1px solid var(--border-color-base);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-color-third);
+    font-size: 12px;
+    line-height: 20px;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--chat-blue);
+      color: var(--chat-blue);
+    }
+  }
+
   &-tip-item-content {
     display: flex;
     align-items: center;

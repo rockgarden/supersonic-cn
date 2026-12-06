@@ -95,32 +95,24 @@ public class QueryUtils {
         if (StringUtils.isEmpty(column.getShowType())) {
             column.setShowType(SemanticType.CATEGORY.name());
         }
-        // set dataFormat/dataFormatType
+        // set dataFormat/dataFormatType/metricBizName/comment
         if (metricRespMap.containsKey(nameEn)) {
-            column.setDataFormatType(metricRespMap.get(nameEn).getDataFormatType());
-            column.setDataFormat(metricRespMap.get(nameEn).getDataFormat());
-            column.setModelId(metricRespMap.get(nameEn).getModelId());
-        } else {
-            // if column nameEn contains metric name, use metric dataFormatType
-            metricRespMap.values().forEach(metric -> {
-                if (nameEn.contains(metric.getName()) || nameEn.contains(metric.getBizName())) {
-                    column.setDataFormatType(metric.getDataFormatType());
-                    column.setDataFormat(metric.getDataFormat());
-                    column.setModelId(metric.getModelId());
+            applyMetricMeta(column, metricRespMap.get(nameEn));
+        } else if (!dimensionRespMap.containsKey(nameEn)
+                && SemanticType.NUMBER.name().equals(column.getShowType())) {
+            // Prefer the longest matching metric name/bizName/alias (e.g. match "人均访问次数" over "访问次数")
+            MetricResp bestMatch = null;
+            int bestLen = -1;
+            for (MetricResp metric : metricRespMap.values()) {
+                int matchLen = matchMetricNameLength(nameEn, metric);
+                if (matchLen > bestLen) {
+                    bestLen = matchLen;
+                    bestMatch = metric;
                 }
-                // if column nameEn contains metric alias, use metric dataFormatType
-                if (column.getDataFormatType() == null
-                        && StringUtils.isNotEmpty(metric.getAlias())) {
-                    for (String alias : metric.getAlias().split(",")) {
-                        if (nameEn.contains(alias)) {
-                            column.setDataFormatType(metric.getDataFormatType());
-                            column.setDataFormat(metric.getDataFormat());
-                            column.setModelId(metric.getModelId());
-                            break;
-                        }
-                    }
-                }
-            });
+            }
+            if (bestMatch != null) {
+                applyMetricMeta(column, bestMatch);
+            }
         }
 
         if (dimensionRespMap.containsKey(nameEn)) {
@@ -179,6 +171,41 @@ public class QueryUtils {
         sqlParser.setSql(unionSql);
         log.info("union sql parser:{}", sqlParser);
         return sqlParser;
+    }
+
+    private void applyMetricMeta(QueryColumn column, MetricResp metric) {
+        column.setDataFormatType(metric.getDataFormatType());
+        column.setDataFormat(metric.getDataFormat());
+        column.setModelId(metric.getModelId());
+        if (StringUtils.isNotEmpty(metric.getBizName())) {
+            column.setMetricBizName(metric.getBizName());
+        }
+        if (StringUtils.isEmpty(column.getComment())
+                && StringUtils.isNotEmpty(metric.getDescription())) {
+            column.setComment(metric.getDescription());
+        }
+    }
+
+    private int matchMetricNameLength(String nameEn, MetricResp metric) {
+        if (StringUtils.isEmpty(nameEn) || metric == null) {
+            return -1;
+        }
+        int best = -1;
+        if (StringUtils.isNotEmpty(metric.getName()) && nameEn.contains(metric.getName())) {
+            best = Math.max(best, metric.getName().length());
+        }
+        if (StringUtils.isNotEmpty(metric.getBizName()) && nameEn.contains(metric.getBizName())) {
+            best = Math.max(best, metric.getBizName().length());
+        }
+        if (StringUtils.isNotEmpty(metric.getAlias())) {
+            for (String alias : metric.getAlias().split(",")) {
+                String trimmed = alias == null ? "" : alias.trim();
+                if (StringUtils.isNotEmpty(trimmed) && nameEn.contains(trimmed)) {
+                    best = Math.max(best, trimmed.length());
+                }
+            }
+        }
+        return best;
     }
 
     public Boolean enableOptimize() {

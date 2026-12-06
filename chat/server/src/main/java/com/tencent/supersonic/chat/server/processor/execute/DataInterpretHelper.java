@@ -60,6 +60,12 @@ public final class DataInterpretHelper {
                     + "|\\blast\\s+(?:year|month|week|quarter|day)\\b"
                     + "|\\bthis\\s+(?:year|month|week|quarter)\\b|\\byesterday\\b|\\btoday\\b)");
     private static final Pattern CJK_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]");
+    private static final Pattern WRAPPED_AGG_METRIC_PATTERN = Pattern.compile(
+            "(?i)\\b(?:SUM|AVG)\\s*\\(\\s*`?([^)`(,]+?)`?\\s*\\)");
+    private static final Pattern DERIVED_RATIO_NAME_PATTERN = Pattern.compile(
+            "(?i)(?:人均|平均|同比|环比|占比|比率|比例|率\\b|avg|ratio|rate|per_)");
+    private static final Pattern PHYSICAL_DERIVED_EXPANSION_PATTERN = Pattern.compile(
+            "(?i)(?:/|count\\s*\\(\\s*distinct\\b)");
 
     private DataInterpretHelper() {
     }
@@ -415,7 +421,88 @@ public final class DataInterpretHelper {
         if (StringUtils.isNotBlank(missingTimeHint)) {
             hints.add(missingTimeHint);
         }
+        String semanticExpansionHint = detectSemanticMetricExpansionHint(executeContext);
+        if (StringUtils.isNotBlank(semanticExpansionHint)) {
+            hints.add(semanticExpansionHint);
+        }
         return String.join(" ", hints);
+    }
+
+    static String detectSemanticMetricExpansionHint(ExecuteContext executeContext) {
+        if (executeContext == null) {
+            return "";
+        }
+        String s2sql = resolveSql(executeContext);
+        String physicalSql = resolvePhysicalSql(executeContext);
+        if (StringUtils.isBlank(s2sql) || StringUtils.isBlank(physicalSql)
+                || StringUtils.equals(s2sql, physicalSql)) {
+            return "";
+        }
+        if (!PHYSICAL_DERIVED_EXPANSION_PATTERN.matcher(physicalSql).find()) {
+            return "";
+        }
+        List<QueryColumn> columns = executeContext.getResponse() != null
+                ? executeContext.getResponse().getQueryColumns() : null;
+        List<String> expandedMetrics = new ArrayList<>();
+        Matcher matcher = WRAPPED_AGG_METRIC_PATTERN.matcher(s2sql);
+        while (matcher.find()) {
+            String metricRef = matcher.group(1).trim();
+            if (StringUtils.isBlank(metricRef)) {
+                continue;
+            }
+            if (isDerivedRatioMetric(metricRef, columns) && !expandedMetrics.contains(metricRef)) {
+                expandedMetrics.add(metricRef);
+            }
+        }
+        if (expandedMetrics.isEmpty()) {
+            return "";
+        }
+        return "Semantic SQL note: #SQL is semantic-layer S2SQL; during physical SQL execution, "
+                + "derived/ratio metric(s) [" + String.join(", ", expandedMetrics)
+                + "] were automatically expanded to their canonical semantic formula "
+                + "(e.g., division / distinct count) rather than naively summed or double-averaged. "
+                + "Do NOT emit a WARNING solely because #SQL wraps them in SUM() or AVG().";
+    }
+
+    private static String resolvePhysicalSql(ExecuteContext executeContext) {
+        SemanticParseInfo parseInfo = executeContext.getParseInfo();
+        if (parseInfo != null && parseInfo.getSqlInfo() != null
+                && StringUtils.isNotBlank(parseInfo.getSqlInfo().getQuerySQL())) {
+            return parseInfo.getSqlInfo().getQuerySQL().trim();
+        }
+        QueryResult response = executeContext.getResponse();
+        if (response != null && StringUtils.isNotBlank(response.getQuerySql())) {
+            return response.getQuerySql().trim();
+        }
+        return "";
+    }
+
+    private static boolean isDerivedRatioMetric(String metricRef, List<QueryColumn> columns) {
+        if (DERIVED_RATIO_NAME_PATTERN.matcher(metricRef).find()) {
+            return true;
+        }
+        if (CollectionUtils.isEmpty(columns)) {
+            return false;
+        }
+        for (QueryColumn col : columns) {
+            if (col == null) {
+                continue;
+            }
+            boolean matched = metricRef.equalsIgnoreCase(col.getName())
+                    || metricRef.equalsIgnoreCase(col.getBizName())
+                    || metricRef.equalsIgnoreCase(col.getMetricBizName());
+            if (matched) {
+                if (StringUtils.isNotBlank(col.getMetricBizName())
+                        && DERIVED_RATIO_NAME_PATTERN.matcher(col.getMetricBizName()).find()) {
+                    return true;
+                }
+                if (StringUtils.isNotBlank(col.getComment())
+                        && DERIVED_RATIO_NAME_PATTERN.matcher(col.getComment()).find()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static String detectMissingTimeFilterHint(String question, String sql) {

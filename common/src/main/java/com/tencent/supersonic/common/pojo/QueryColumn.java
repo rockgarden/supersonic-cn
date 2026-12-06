@@ -20,6 +20,7 @@ public class QueryColumn {
     private String comment;
     private Long modelId;
     private String unit;
+    private String metricBizName;
 
     public QueryColumn(String bizName, String type) {
         this.type = type;

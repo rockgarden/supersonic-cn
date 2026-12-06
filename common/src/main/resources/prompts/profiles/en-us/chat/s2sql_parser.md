@@ -23,7 +23,7 @@ outputContract:
 2. ALWAYS specify time ranges using `>`, `<`, `>=`, `<=` operators.
 3. DO NOT include a time range in the WHERE clause unless explicitly requested in `Question`; conversely, whenever a specific year, date, or relative time IS mentioned in `Question`, you MUST add the corresponding `WHERE` time filter using `PartitionTimeField` (or the relevant time dimension).
 4. DO NOT calculate date ranges using date functions.
-5. ALWAYS use a `WITH` clause if nested aggregation is needed.
+5. Use a single flat `SELECT` query by default; ONLY use a `WITH` (CTE) clause when multi-level/nested aggregation or multi-step intermediate calculation is genuinely required (do NOT wrap simple single-level filtering or aggregation in a redundant `WITH base_data` CTE).
 6. ALWAYS use underscore-separated identifiers for aliases declared with `AS`.
 7. Aliases created by `AS` should match the language of `Question`.
 8. Always use the exact standard table and column names declared in `Schema` (e.g., from `<field_name ALIAS '...'>` use `field_name`). NEVER use the ALIAS string as a SQL column name, NEVER invent pluralized or abbreviated identifiers, and wrap identifiers containing spaces or special/non-ASCII characters in backticks.

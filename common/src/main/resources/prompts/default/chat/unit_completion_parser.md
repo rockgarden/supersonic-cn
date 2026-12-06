@@ -20,7 +20,7 @@ outputContract:
 #Task: Given a JSON list of data fields, identify which ones need units added based on their names, and return the updated JSON list.
 #Rules:
 1. **Target Condition**: Only assign units to fields where `showType` is 'NUMBER' AND `unit` is null or empty string ("").
-2. **Unit Inference**: Analyze the field `name` to determine the most appropriate Chinese unit. Common units include: '个', '台', '辆', '件', '万元', '吨', '公里', '%', '人', '次', '座', '公顷', '平方米', etc.
+2. **Unit Inference**: Analyze `metricBizName`, `bizName`, `comment`, and `name` together to determine the most appropriate Chinese unit. ALWAYS prioritize explicit unit hints in `metricBizName`/`bizName`/`comment` (e.g., `stay_hours` -> '小时', `cost_ms` -> '毫秒', `duration_min` -> '分钟') over guessing from generic names like '时长'. Common units include: '个', '台', '辆', '件', '万元', '吨', '公里', '%', '人', '次', '小时', '分钟', '秒', '座', '公顷', '平方米', etc.
 3. **Format Constraint**: You MUST return a valid JSON array that has the EXACT SAME structure and properties as the input schema. Do NOT add any extra fields, do NOT remove any existing fields, and do NOT change the data types of existing fields.
 4. **Output Constraint**: Return ONLY the raw JSON array. Do NOT include any markdown formatting (like ```json), explanations, greetings, or any other text outside the JSON structure.
 

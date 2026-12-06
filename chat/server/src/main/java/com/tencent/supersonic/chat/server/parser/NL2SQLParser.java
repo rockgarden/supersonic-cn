@@ -105,7 +105,7 @@ public class NL2SQLParser implements ChatQueryParser {
     public NL2SQLParser() {
         ChatAppManager.register(APP_KEY_MULTI_TURN,
                 ChatApp.builder().prompt(REWRITE_MULTI_TURN_INSTRUCTION).name("多轮对话改写")
-                        .appModule(AppModule.CHAT).description("通过大模型根据历史对话来改写本轮对话").enable(false)
+                        .appModule(AppModule.CHAT).description("通过大模型根据历史对话来改写本轮对话").enable(true)
                         .build());
         ChatAppManager.register(APP_KEY_QUERY_DECOMPOSE,
                 ChatApp.builder().prompt(QUERY_DECOMPOSE_INSTRUCTION).name("多数据集问题拆解")
@@ -124,11 +124,11 @@ public class NL2SQLParser implements ChatQueryParser {
                 ChatApp.builder().prompt(QUERY_CLARIFICATION_INSTRUCTION).name("歧义澄清追问")
                         .appModule(AppModule.CHAT)
                         .description("在生成 SQL 前基于召回的 Schema 检测语义歧义并发起结构化追问")
-                        .enable(false).build());
+                        .enable(true).build());
         ChatAppManager.register(APP_KEY_QUERY_PLANNER,
                 ChatApp.builder().name("意图与问题规划").appModule(AppModule.CHAT)
                         .description("识别意图、判断数据范围并规划查询步骤")
-                        .enable(false).build());
+                        .enable(true).build());
     }
 
     public boolean accept(ParseContext parseContext) {
