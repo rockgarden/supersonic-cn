@@ -241,6 +241,7 @@ public class AgentServiceImpl extends ServiceImpl<AgentDOMapper, AgentDO> implem
             app.setEnable(Boolean.TRUE.equals(activeApp.getEnable()));
             app.setIntercept(activeApp.getIntercept());
             app.setTemperature(activeApp.getTemperature());
+            app.setSelfConsistencyNumber(activeApp.getSelfConsistencyNumber());
             app.setVersion(activeApp.getVersion());
             app.setStatus(activeApp.getStatus());
             chatAppConfig.put(activeApp.getAppKey(), app);

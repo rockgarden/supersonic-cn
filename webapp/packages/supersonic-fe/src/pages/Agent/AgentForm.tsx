@@ -533,6 +533,10 @@ const AgentForm: React.FC<Props> = ({
           config.temperature === undefined || config.temperature === null
             ? null
             : Number(config.temperature),
+        selfConsistencyNumber:
+          config.selfConsistencyNumber === undefined || config.selfConsistencyNumber === null
+            ? null
+            : Math.trunc(Number(config.selfConsistencyNumber)),
       });
       if (code === 200 && data) {
         await refreshChatAppVersions();
@@ -610,6 +614,7 @@ const AgentForm: React.FC<Props> = ({
           enable: version.enable,
           intercept: version.intercept,
           temperature: version.temperature ?? null,
+          selfConsistencyNumber: version.selfConsistencyNumber ?? null,
         },
       },
     });
@@ -624,6 +629,7 @@ const AgentForm: React.FC<Props> = ({
           enable: version.enable,
           intercept: version.intercept,
           temperature: version.temperature ?? null,
+          selfConsistencyNumber: version.selfConsistencyNumber ?? null,
         },
       },
     });
@@ -1031,20 +1037,58 @@ const AgentForm: React.FC<Props> = ({
                       />
                     </FormItem>
                     {item.value === 'S2SQL_PARSER' && (
-                      <FormItem
-                        name={['chatAppConfig', item.value, 'temperature']}
-                        label="Temperature（可选覆盖）"
-                        tooltip="留空时继承所选大模型连接的默认 Temperature；开启多路 self-consistency（> 1）且缺少多样 few-shot 样例时，建议在此单独设为 0.2～0.5，不影响其他步骤。"
-                      >
-                        <InputNumber
-                          min={0}
-                          max={1}
-                          step={0.1}
-                          precision={2}
-                          style={{ width: '100%' }}
-                          placeholder="留空则继承所选大模型的默认 Temperature"
-                        />
-                      </FormItem>
+                      <>
+                        <FormItem
+                          name={['chatAppConfig', item.value, 'selfConsistencyNumber']}
+                          label="self-consistency 执行个数（可选覆盖）"
+                          tooltip="留空时继承系统设置的全局默认值；设为大于 1（如 3～5）时，将多次并发生成 S2SQL 并通过多路投票选出最优结果，Token 消耗约为设定值的对应倍数。"
+                        >
+                          <InputNumber
+                            min={1}
+                            max={10}
+                            step={1}
+                            precision={0}
+                            style={{ width: '100%' }}
+                            placeholder="留空则继承系统设置的全局默认值"
+                          />
+                        </FormItem>
+                        {Number(watchedChatAppConfig?.[item.value]?.selfConsistencyNumber) > 1 && (
+                          <div
+                            style={{
+                              marginTop: -12,
+                              marginBottom: 16,
+                              padding: '8px 12px',
+                              borderRadius: 6,
+                              backgroundColor: '#fffbeb',
+                              border: '1px solid #fde68a',
+                              color: '#92400e',
+                              fontSize: 12,
+                              lineHeight: '20px',
+                            }}
+                          >
+                            已为当前助理开启{' '}
+                            {Number(watchedChatAppConfig?.[item.value]?.selfConsistencyNumber)}{' '}
+                            路投票选优：多路投票需依赖采样差异，若缺少多样 few-shot 样例且
+                            Temperature 为 0，多次输出可能一致，建议将下方 Temperature 设为
+                            0.2～0.5；同时 Token 消耗约为设定值的{' '}
+                            {Number(watchedChatAppConfig?.[item.value]?.selfConsistencyNumber)} 倍。
+                          </div>
+                        )}
+                        <FormItem
+                          name={['chatAppConfig', item.value, 'temperature']}
+                          label="Temperature（可选覆盖）"
+                          tooltip="留空时继承所选大模型连接的默认 Temperature；开启多路 self-consistency（> 1）且缺少多样 few-shot 样例时，建议在此单独设为 0.2～0.5，不影响其他步骤。"
+                        >
+                          <InputNumber
+                            min={0}
+                            max={1}
+                            step={0.1}
+                            precision={2}
+                            style={{ width: '100%' }}
+                            placeholder="留空则继承所选大模型的默认 Temperature"
+                          />
+                        </FormItem>
+                      </>
                     )}
                     {item.value !== 'QUERY_PLANNER' && (() => {
                       const currentPromptValue =

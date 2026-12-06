@@ -21,6 +21,7 @@ public class ChatApp implements Serializable {
     private Boolean intercept;
     private Integer chatModelId;
     private Double temperature;
+    private Integer selfConsistencyNumber;
     private Integer version;
     private String status;
     @JsonIgnore

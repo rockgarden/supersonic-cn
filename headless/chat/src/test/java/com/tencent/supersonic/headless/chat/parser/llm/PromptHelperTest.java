@@ -1,5 +1,6 @@
 package com.tencent.supersonic.headless.chat.parser.llm;
 
+import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
 import com.tencent.supersonic.common.service.ExemplarService;
 import com.tencent.supersonic.headless.chat.parser.ParserConfig;
@@ -32,6 +33,37 @@ class PromptHelperTest {
 
         List<List<Text2SQLExemplar>> result = helper.getFewShotExemplars(req);
         assertEquals(1, result.size());
+    }
+
+    @Test
+    void prefersAgentSelfConsistencyOverrideOverGlobalConfig() {
+        PromptHelper helper = promptHelper("10", "0", "1");
+        LLMReq req = new LLMReq();
+        req.setQueryText("test");
+        req.setChatAppConfig(Collections.singletonMap(
+                OnePassSCSqlGenStrategy.APP_KEY,
+                ChatApp.builder().selfConsistencyNumber(4).build()));
+
+        List<List<Text2SQLExemplar>> result = helper.getFewShotExemplars(req);
+        assertEquals(4, result.size());
+    }
+
+    @Test
+    void fallsBackToGlobalSelfConsistencyWhenAgentOverrideIsNullOrNonPositive() {
+        PromptHelper helper = promptHelper("10", "0", "3");
+        LLMReq req = new LLMReq();
+        req.setQueryText("test");
+        req.setChatAppConfig(Collections.singletonMap(
+                OnePassSCSqlGenStrategy.APP_KEY,
+                ChatApp.builder().selfConsistencyNumber(null).build()));
+
+        assertEquals(3, helper.getFewShotExemplars(req).size());
+
+        req.setChatAppConfig(Collections.singletonMap(
+                OnePassSCSqlGenStrategy.APP_KEY,
+                ChatApp.builder().selfConsistencyNumber(0).build()));
+
+        assertEquals(3, helper.getFewShotExemplars(req).size());
     }
 
     @Test

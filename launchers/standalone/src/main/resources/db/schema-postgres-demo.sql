@@ -91,11 +91,13 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
     enable boolean,
     intercept boolean,
     temperature double precision,
+    self_consistency_number integer,
     created_by varchar(64),
     created_at timestamp DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uk_chat_app_version UNIQUE (agent_id, app_key, version)
 );
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS temperature double precision;
+ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS self_consistency_number integer;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_chat_app_active
     ON s2_chat_app_config (agent_id, app_key) WHERE status = 'active';

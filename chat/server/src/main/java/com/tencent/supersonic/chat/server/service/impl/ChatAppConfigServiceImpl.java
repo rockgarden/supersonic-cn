@@ -67,6 +67,12 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Temperature must be between 0.0 and 2.0");
         }
+        if (draft.getSelfConsistencyNumber() != null
+                && (draft.getSelfConsistencyNumber() < 1
+                        || draft.getSelfConsistencyNumber() > 10)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Self-consistency number must be between 1 and 10");
+        }
         int version = draft.getVersion() == null ? nextVersion(draft.getAgentId(), draft.getAppKey())
                 : draft.getVersion();
         ChatAppConfigDO existing = chatAppConfigMapper.selectOne(
@@ -85,7 +91,8 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
         if (existing == null) {
             ChatAppConfigDO active = getActiveVersion(draft.getAgentId(), draft.getAppKey());
             if (isSameContent(draft.getPrompt(), toChatModelId(draft.getChatModelId()),
-                    draft.getEnable(), draft.getIntercept(), draft.getTemperature(), active)) {
+                    draft.getEnable(), draft.getIntercept(), draft.getTemperature(),
+                    draft.getSelfConsistencyNumber(), active)) {
                 return active;
             }
             existing = new ChatAppConfigDO();
@@ -101,6 +108,7 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
         existing.setEnable(draft.getEnable());
         existing.setIntercept(draft.getIntercept());
         existing.setTemperature(draft.getTemperature());
+        existing.setSelfConsistencyNumber(draft.getSelfConsistencyNumber());
         existing.setUpdatedAt(now);
         try {
             if (existing.getId() == null) {
@@ -151,7 +159,7 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
         }
         if (!rollback && isSameContent(target.getPrompt(), target.getChatModelId(),
                 target.getEnable(), target.getIntercept(), target.getTemperature(),
-                getActiveVersion(agentId, appKey))) {
+                target.getSelfConsistencyNumber(), getActiveVersion(agentId, appKey))) {
             return false;
         }
         if (!DRAFT.equals(target.getStatus()) && !ARCHIVED.equals(target.getStatus())) {
@@ -174,12 +182,14 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
     }
 
     private boolean isSameContent(String prompt, Long chatModelId, Boolean enable,
-            Boolean intercept, Double temperature, ChatAppConfigDO version) {
+            Boolean intercept, Double temperature, Integer selfConsistencyNumber,
+            ChatAppConfigDO version) {
         return version != null && Objects.equals(prompt, version.getPrompt())
                 && Objects.equals(chatModelId, version.getChatModelId())
                 && Objects.equals(enable, version.getEnable())
                 && Objects.equals(intercept, version.getIntercept())
-                && Objects.equals(temperature, version.getTemperature());
+                && Objects.equals(temperature, version.getTemperature())
+                && Objects.equals(selfConsistencyNumber, version.getSelfConsistencyNumber());
     }
 
     private Long toChatModelId(Integer chatModelId) {

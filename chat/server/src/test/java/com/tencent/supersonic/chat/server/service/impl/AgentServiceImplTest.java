@@ -108,6 +108,7 @@ public class AgentServiceImplTest {
         active.setChatModelId(22L);
         active.setEnable(true);
         active.setTemperature(0.4);
+        active.setSelfConsistencyNumber(3);
 
         ChatAppConfigMapper configMapper = Mockito.mock(ChatAppConfigMapper.class);
         when(configMapper.selectList(any())).thenReturn(List.of(active));
@@ -129,6 +130,7 @@ public class AgentServiceImplTest {
 
         ChatApp config = agent.getChatAppConfig().get("S2SQL_PARSER");
         assertEquals(0.4, config.getTemperature());
+        assertEquals(3, config.getSelfConsistencyNumber());
         assertEquals(0.4, config.getChatModelConfig().getTemperature());
         assertEquals(0.0, sharedModelConfig.getTemperature());
     }

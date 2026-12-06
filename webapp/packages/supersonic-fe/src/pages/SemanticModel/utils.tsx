@@ -210,7 +210,7 @@ export const genneratorFormItemList = (itemList: ConfigParametersItem[]) => {
                       >
                         助理管理
                       </a>
-                      （选中目标助理 → 问题配置 → SQL 生成与修正 → 语义SQL解析）单独将 Temperature 设为 0.2～0.5，或在{' '}
+                      （选中目标助理 → 问答配置 → SQL 生成与修正 → 语义SQL解析）单独覆盖 self-consistency 执行个数或将 Temperature 设为 0.2～0.5，或在{' '}
                       <a
                         onClick={() => history.push('/llm')}
                         style={{ color: '#296df3', fontWeight: 500 }}

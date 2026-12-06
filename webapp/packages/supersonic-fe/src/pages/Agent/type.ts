@@ -83,6 +83,7 @@ export type ChatAppConfigItem = {
   intercept?: boolean;
   chatModelId: number;
   temperature?: number | null;
+  selfConsistencyNumber?: number | null;
 };
 
 export type ChatAppConfig = Record<string, ChatAppConfigItem>;

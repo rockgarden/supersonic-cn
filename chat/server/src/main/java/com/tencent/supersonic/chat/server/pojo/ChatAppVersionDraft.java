@@ -20,4 +20,6 @@ public class ChatAppVersionDraft {
     private Boolean intercept;
 
     private Double temperature;
+
+    private Integer selfConsistencyNumber;
 }

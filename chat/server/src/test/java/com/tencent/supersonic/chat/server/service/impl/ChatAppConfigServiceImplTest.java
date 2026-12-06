@@ -177,6 +177,33 @@ public class ChatAppConfigServiceImplTest {
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 
+    @Test
+    public void saveDraftInsertsWhenSelfConsistencyDiffersAndRejectsOutOfRange() {
+        ChatAppConfigDO active = version(1, "active", "prompt", 3L, true, true);
+        active.setSelfConsistencyNumber(null);
+        when(configMapper.selectOne(any())).thenReturn(null).thenReturn(active);
+
+        ChatAppVersionDraft changed = draft();
+        changed.setSelfConsistencyNumber(3);
+        ChatAppConfigDO result = service.saveDraft(changed, user);
+
+        assertEquals("draft", result.getStatus());
+        assertEquals(3, result.getSelfConsistencyNumber());
+        verify(configMapper).insert(Mockito.<ChatAppConfigDO>any());
+
+        ChatAppVersionDraft invalidLow = draft();
+        invalidLow.setSelfConsistencyNumber(0);
+        ResponseStatusException lowEx = assertThrows(ResponseStatusException.class,
+                () -> service.saveDraft(invalidLow, user));
+        assertEquals(HttpStatus.BAD_REQUEST, lowEx.getStatusCode());
+
+        ChatAppVersionDraft invalidHigh = draft();
+        invalidHigh.setSelfConsistencyNumber(11);
+        ResponseStatusException highEx = assertThrows(ResponseStatusException.class,
+                () -> service.saveDraft(invalidHigh, user));
+        assertEquals(HttpStatus.BAD_REQUEST, highEx.getStatusCode());
+    }
+
     private ChatAppConfigDO version(int version, String status, String prompt, Long chatModelId,
             Boolean enable) {
         return version(version, status, prompt, chatModelId, enable, null);

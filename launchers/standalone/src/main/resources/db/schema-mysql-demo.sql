@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS `s2_chat_app_config` (
     `enable` tinyint(1),
     `intercept` tinyint(1),
     `temperature` double DEFAULT NULL,
+    `self_consistency_number` int DEFAULT NULL,
     `created_by` varchar(64) DEFAULT NULL,
     `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
     `updated_at` timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

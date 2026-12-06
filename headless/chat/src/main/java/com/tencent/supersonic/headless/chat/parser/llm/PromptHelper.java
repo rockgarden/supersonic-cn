@@ -1,6 +1,7 @@
 package com.tencent.supersonic.headless.chat.parser.llm;
 
 import com.google.common.collect.Lists;
+import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
 import com.tencent.supersonic.common.pojo.enums.DataFormatTypeEnum;
 import com.tencent.supersonic.common.pojo.enums.EngineType;
@@ -85,7 +86,7 @@ public class PromptHelper {
     public List<List<Text2SQLExemplar>> getFewShotExemplars(LLMReq llmReq) {
         int exemplarRecallNumber = parseIntConfig(PARSER_EXEMPLAR_RECALL_NUMBER, 10, 0);
         int fewShotNumber = parseIntConfig(PARSER_FEW_SHOT_NUMBER, 3, 0);
-        int selfConsistencyNumber = parseIntConfig(PARSER_SELF_CONSISTENCY_NUMBER, 1, 1);
+        int selfConsistencyNumber = resolveSelfConsistencyNumber(llmReq);
 
         String targetDataset = llmReq.getSchema() != null ? llmReq.getSchema().getDataSetName() : null;
         List<Text2SQLExemplar> exemplars = Lists.newArrayList();
@@ -161,6 +162,17 @@ public class PromptHelper {
             results.add(ts);
         }
         return results;
+    }
+
+    private int resolveSelfConsistencyNumber(LLMReq llmReq) {
+        if (llmReq != null && llmReq.getChatAppConfig() != null) {
+            ChatApp s2SqlApp = llmReq.getChatAppConfig().get(OnePassSCSqlGenStrategy.APP_KEY);
+            if (s2SqlApp != null && s2SqlApp.getSelfConsistencyNumber() != null
+                    && s2SqlApp.getSelfConsistencyNumber() >= 1) {
+                return s2SqlApp.getSelfConsistencyNumber();
+            }
+        }
+        return parseIntConfig(PARSER_SELF_CONSISTENCY_NUMBER, 1, 1);
     }
 
     private int parseIntConfig(com.tencent.supersonic.common.pojo.Parameter parameter,

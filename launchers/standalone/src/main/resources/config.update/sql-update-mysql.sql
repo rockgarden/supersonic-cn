@@ -434,3 +434,6 @@ ALTER TABLE s2_data_set MODIFY COLUMN `description` VARCHAR(1000);
 
 --20261205
 ALTER TABLE s2_chat_app_config ADD COLUMN `temperature` double DEFAULT NULL;
+
+--20261206
+ALTER TABLE s2_chat_app_config ADD COLUMN `self_consistency_number` int DEFAULT NULL;

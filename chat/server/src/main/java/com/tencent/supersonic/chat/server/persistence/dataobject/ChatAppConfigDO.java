@@ -32,6 +32,8 @@ public class ChatAppConfigDO {
 
     private Double temperature;
 
+    private Integer selfConsistencyNumber;
+
     private String createdBy;
 
     private Date createdAt;
