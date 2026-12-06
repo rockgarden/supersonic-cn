@@ -24,6 +24,7 @@ public class QueryNLReq extends SemanticQueryReq implements Serializable {
     public static final String APP_KEY_QUERY_DECOMPOSE = "QUERY_DECOMPOSE";
     public static final String APP_KEY_QUERY_PLANNER = "QUERY_PLANNER";
     public static final String APP_KEY_INTENT_ANALYSIS = "INTENT_ANALYSIS";
+    public static final String APP_KEY_QUERY_CLARIFICATION = "QUERY_CLARIFICATION";
     private Long queryId;
     private String queryText;
     private Set<Long> dataSetIds = Sets.newHashSet();

@@ -4,9 +4,12 @@ import com.tencent.supersonic.chat.api.pojo.IntentDecision;
 import com.tencent.supersonic.chat.api.pojo.QueryPlan;
 import com.tencent.supersonic.chat.api.pojo.request.ChatParseReq;
 import com.tencent.supersonic.chat.api.pojo.response.ChatParseResp;
+import com.tencent.supersonic.chat.api.pojo.response.QueryResp;
+import com.tencent.supersonic.chat.api.pojo.response.QueryResult;
 import com.tencent.supersonic.chat.server.pojo.ParseContext;
 import com.tencent.supersonic.chat.server.agent.Agent;
 import com.tencent.supersonic.chat.server.executor.PlainTextExecutor;
+import com.tencent.supersonic.chat.server.service.ChatManageService;
 import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.ChatModelConfig;
 import com.tencent.supersonic.headless.api.pojo.DataSetCandidateInfo;
@@ -576,5 +579,213 @@ class QueryPlannerTest {
 
         apps.get(PlainTextExecutor.APP_KEY).setChatModelId(2);
         assertTrue(QueryPlanner.isSmallTalkEnabled(agent));
+    }
+
+    @Test
+    void clarificationAppInheritsPlannerModelOnlyWhenExplicitlyEnabled() {
+        ChatModelConfig plannerModel = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("planner").timeOut(15L).build();
+        Map<String, ChatApp> apps = new HashMap<>();
+        apps.put(QueryNLReq.APP_KEY_QUERY_PLANNER, ChatApp.builder()
+                .enable(true).intercept(true).chatModelId(1).chatModelConfig(plannerModel).build());
+        Agent agent = new Agent();
+        agent.setChatAppConfig(apps);
+
+        // QUERY_CLARIFICATION 未显式开启时不应随 QUERY_PLANNER 自动触发
+        assertNull(QueryPlanner.resolveClarificationApp(agent));
+
+        apps.put(QueryNLReq.APP_KEY_QUERY_CLARIFICATION, ChatApp.builder().enable(true).build());
+        ChatApp resolved = QueryPlanner.resolveClarificationApp(agent);
+        assertNotNull(resolved);
+        assertTrue(resolved.isEnable());
+        assertEquals(1, resolved.getChatModelId());
+        assertSame(plannerModel, resolved.getChatModelConfig());
+    }
+
+    @Test
+    void parseClarificationOutputValidatesStructureAndBounds() {
+        String validJson = "```json\n"
+                + "{\"needs_clarification\":true,\"ambiguity_type\":\"METRIC_CONFLICT\","
+                + "\"reason\":\"销售额存在金额与数量两个指标\","
+                + "\"clarification_question\":\"请问您想查询的「销售额」具体指哪一项？\","
+                + "\"options\":["
+                + "{\"label\":\"销售金额\",\"value\":\"查询上个月的销售金额\",\"description\":\"含税成交金额\"},"
+                + "{\"label\":\"销售数量\",\"value\":\"查询上个月的销售数量\",\"description\":\"售出商品件数\"}"
+                + "]}\n```";
+        IntentDecision.ClarificationInfo info =
+                QueryPlanner.parseClarificationOutput(validJson, "上个月的销售额");
+        assertNotNull(info);
+        assertEquals("METRIC_CONFLICT", info.getAmbiguityType());
+        assertEquals("上个月的销售额", info.getOriginalQuestion());
+        assertEquals(2, info.getOptions().size());
+        assertEquals("查询上个月的销售金额", info.getOptions().get(0).getValue());
+
+        // 无需追问或候选项不足 2 个时返回 null（安全放行）
+        assertNull(QueryPlanner.parseClarificationOutput(
+                "{\"needs_clarification\":false,\"options\":[]}", "上个月的销售额"));
+        assertNull(QueryPlanner.parseClarificationOutput(
+                "{\"needs_clarification\":true,\"clarification_question\":\"请确认\","
+                        + "\"options\":[{\"label\":\"仅一项\",\"value\":\"仅一项\"}]}",
+                "上个月的销售额"));
+        assertNull(QueryPlanner.parseClarificationOutput("not-json", "上个月的销售额"));
+    }
+
+    @Test
+    void clarificationInterceptsBeforeSqlWhenSchemaHasAmbiguity() {
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("planner").timeOut(15L).build();
+        Map<String, ChatApp> apps = new HashMap<>();
+        apps.put(QueryNLReq.APP_KEY_QUERY_PLANNER, ChatApp.builder()
+                .enable(true).intercept(true).chatModelId(1).chatModelConfig(modelConfig).build());
+        apps.put(QueryNLReq.APP_KEY_QUERY_CLARIFICATION, ChatApp.builder().enable(true).build());
+        Agent agent = new Agent();
+        agent.setId(1);
+        agent.setToolConfig("{\"tools\":[{\"type\":\"DATASET\",\"dataSetIds\":[10]}]}");
+        agent.setChatAppConfig(apps);
+
+        DataSetSchema schema = new DataSetSchema();
+        schema.setDataSet(SchemaElement.builder().id(10L).dataSetId(10L).name("销售数据集").build());
+        schema.setMetrics(new HashSet<>(Arrays.asList(
+                SchemaElement.builder().name("销售金额").bizName("sales_amount").description("订单成交金额").build(),
+                SchemaElement.builder().name("销售数量").bizName("sales_qty").description("商品销售件数").build())));
+        schema.setDimensions(new HashSet<>(Collections.singletonList(
+                SchemaElement.builder().name("订单日期").bizName("order_date").build())));
+        DataSetCandidateInfo candidate = new DataSetCandidateInfo();
+        candidate.setDataSetId(10L);
+        candidate.setDataSetName("销售数据集");
+        candidate.setScore(92.0);
+        candidate.setDataSetSchema(schema);
+        MapResp mapResp = new MapResp("上个月的销售额", new SchemaMapInfo(),
+                Collections.singletonList(candidate));
+
+        ParseContext context = new ParseContext(
+                ChatParseReq.builder().queryText("上个月的销售额").chatId(88).queryId(201L).build(),
+                new ChatParseResp(201L));
+        context.setAgent(agent);
+        context.setAgentEnabled(true);
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+        ChatManageService manageService = mock(ChatManageService.class);
+        when(manageService.getChatQueries(88)).thenReturn(Collections.emptyList());
+
+        ChatLanguageModel model = mock(ChatLanguageModel.class);
+        when(model.generate(any(UserMessage.class))).thenReturn(
+                Response.from(AiMessage.from(
+                        "{\"intent\":\"DATA_QUERY\",\"requirements\":[{\"id\":1,\"source\":\"上个月的销售额\",\"description\":\"查询上个月的销售额\"}],\"reason\":\"数据查询\"}")),
+                Response.from(AiMessage.from(
+                        "{\"needs_clarification\":true,\"ambiguity_type\":\"METRIC_CONFLICT\","
+                                + "\"reason\":\"销售额存在金额与数量两个指标\","
+                                + "\"clarification_question\":\"您想查询的「销售额」是指销售金额还是销售数量？\","
+                                + "\"options\":["
+                                + "{\"label\":\"销售金额\",\"value\":\"查询上个月的销售金额\",\"description\":\"订单成交金额\"},"
+                                + "{\"label\":\"销售数量\",\"value\":\"查询上个月的销售数量\",\"description\":\"商品销售件数\"}"
+                                + "]}")));
+
+        NL2SQLParser nl2sqlParser = new NL2SQLParser();
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class))
+                    .thenReturn(chatLayerService);
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class))
+                    .thenReturn(manageService);
+            provider.when(() -> ModelProvider.getChatModel(any(ChatModelConfig.class)))
+                    .thenReturn(model);
+
+            nl2sqlParser.parse(context);
+
+            assertEquals(IntentDecision.BizStatus.NEED_CLARIFICATION,
+                    context.getResponse().getBizStatus());
+            assertNotNull(context.getResponse().getClarification());
+            assertEquals("METRIC_CONFLICT",
+                    context.getResponse().getClarification().getAmbiguityType());
+            assertEquals(2, context.getResponse().getClarification().getOptions().size());
+            assertTrue(context.getResponse().getSelectedParses().isEmpty());
+            // 仅在 Step 2 召回一次，Step 2.5 复用缓存不重复召回
+            org.mockito.Mockito.verify(chatLayerService, org.mockito.Mockito.times(1))
+                    .map(any(QueryNLReq.class));
+        }
+    }
+
+    @Test
+    void clarificationFollowUpMergesLabelAndFreeTextReplyAndCapsLoop() {
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("planner").timeOut(15L).build();
+        Map<String, ChatApp> apps = new HashMap<>();
+        apps.put(QueryNLReq.APP_KEY_QUERY_PLANNER, ChatApp.builder()
+                .enable(true).intercept(true).chatModelId(1).chatModelConfig(modelConfig).build());
+        apps.put(QueryNLReq.APP_KEY_QUERY_CLARIFICATION, ChatApp.builder().enable(true).build());
+        Agent agent = new Agent();
+        agent.setId(1);
+        agent.setChatAppConfig(apps);
+
+        IntentDecision.ClarificationOption opt1 = new IntentDecision.ClarificationOption();
+        opt1.setLabel("销售金额");
+        opt1.setValue("查询上个月的销售金额");
+        IntentDecision.ClarificationOption opt2 = new IntentDecision.ClarificationOption();
+        opt2.setLabel("销售数量");
+        opt2.setValue("查询上个月的销售数量");
+        IntentDecision.ClarificationInfo prevClar = new IntentDecision.ClarificationInfo();
+        prevClar.setAmbiguityType("METRIC_CONFLICT");
+        prevClar.setQuestion("您指销售金额还是销售数量？");
+        prevClar.setOriginalQuestion("上个月的销售额");
+        prevClar.setOptions(Arrays.asList(opt1, opt2));
+
+        QueryResult prevResult = new QueryResult();
+        prevResult.setBizStatus(IntentDecision.BizStatus.NEED_CLARIFICATION);
+        prevResult.setClarification(prevClar);
+        QueryResp prevQuery = new QueryResp();
+        prevQuery.setQuestionId(100L);
+        prevQuery.setQueryText("上个月的销售额");
+        prevQuery.setQueryResult(prevResult);
+
+        ChatManageService manageService = mock(ChatManageService.class);
+        when(manageService.getChatQueries(99)).thenReturn(Collections.singletonList(prevQuery));
+        NL2SQLParser parser = new NL2SQLParser();
+
+        // 1. 直接回复选项 label：零 LLM 调用直接映射为完整 value
+        ParseContext labelCtx = new ParseContext(
+                ChatParseReq.builder().queryText("销售金额").chatId(99).queryId(101L).build(),
+                new ChatParseResp(101L));
+        labelCtx.setAgent(agent);
+        labelCtx.setAgentEnabled(true);
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class))
+                    .thenReturn(manageService);
+            QueryPlanner.prepareClarificationFollowUp(parser, labelCtx);
+            assertEquals("查询上个月的销售金额", labelCtx.getRewrittenQueryText());
+            assertEquals("销售金额", labelCtx.getRequest().getQueryText());
+            assertEquals(1, labelCtx.getConsecutiveClarificationCount());
+            assertTrue(labelCtx.isSkipRewriteMultiTurn());
+        }
+
+        // 2. 自由输入短回复：经 LLM 融合原问题与回复生成完整无歧义问题
+        ParseContext freeTextCtx = new ParseContext(
+                ChatParseReq.builder().queryText("看金额，按自然月").chatId(99).queryId(102L).build(),
+                new ChatParseResp(102L));
+        freeTextCtx.setAgent(agent);
+        freeTextCtx.setAgentEnabled(true);
+        ChatLanguageModel model = mock(ChatLanguageModel.class);
+        when(model.generate(any(UserMessage.class)))
+                .thenReturn(Response.from(AiMessage.from("查询上个自然月的销售金额")));
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class))
+                    .thenReturn(manageService);
+            provider.when(() -> ModelProvider.getChatModel(any(ChatModelConfig.class)))
+                    .thenReturn(model);
+            QueryPlanner.prepareClarificationFollowUp(parser, freeTextCtx);
+            assertEquals("查询上个自然月的销售金额", freeTextCtx.getRewrittenQueryText());
+            assertEquals("看金额，按自然月", freeTextCtx.getRequest().getQueryText());
+        }
+
+        // 3. 连续澄清轮数达到上限时跳过再次澄清，避免无限追问循环
+        ParseContext cappedCtx = new ParseContext(
+                ChatParseReq.builder().queryText("再查一下").chatId(99).queryId(103L).build(),
+                new ChatParseResp(103L));
+        cappedCtx.setAgent(agent);
+        cappedCtx.setAgentEnabled(true);
+        cappedCtx.setConsecutiveClarificationCount(NL2SQLParser.MAX_CONSECUTIVE_CLARIFICATIONS);
+        assertFalse(QueryPlanner.executeClarification(parser, cappedCtx));
     }
 }

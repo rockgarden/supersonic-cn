@@ -67,8 +67,14 @@ const CHAT_APP_PIPELINE_GROUPS: { title: string; description: string; appKeys: s
   },
   {
     title: '意图与问题规划',
-    description: '识别查询意图、判断数据范围并按需拆解',
-    appKeys: ['QUERY_PLANNER', 'INTENT_ANALYSIS', 'QUERY_DECOMPOSE_NECESSITY', 'QUERY_DECOMPOSE'],
+    description: '识别查询意图、消歧追问、判断数据范围并按需拆解',
+    appKeys: [
+      'QUERY_PLANNER',
+      'INTENT_ANALYSIS',
+      'QUERY_CLARIFICATION',
+      'QUERY_DECOMPOSE_NECESSITY',
+      'QUERY_DECOMPOSE',
+    ],
   },
   {
     title: 'SQL 生成与修正',
@@ -659,7 +665,12 @@ const AgentForm: React.FC<Props> = ({
       className={`${styles.pipelineScene} ${
         currentChatModel === item.value ||
         (item.value === 'QUERY_PLANNER' &&
-          ['INTENT_ANALYSIS', 'QUERY_DECOMPOSE_NECESSITY', 'QUERY_DECOMPOSE'].includes(
+          [
+            'INTENT_ANALYSIS',
+            'QUERY_CLARIFICATION',
+            'QUERY_DECOMPOSE_NECESSITY',
+            'QUERY_DECOMPOSE',
+          ].includes(
             currentChatModel,
           )) ||
         (item.value === 'QUERY_DECOMPOSE' && currentChatModel === 'QUERY_DECOMPOSE_NECESSITY')
@@ -991,6 +1002,44 @@ const AgentForm: React.FC<Props> = ({
                         <Switch />
                       </FormItem>
                     )}
+                    {item.value === 'QUERY_PLANNER' && (
+                      <FormItem
+                        label="歧义澄清追问"
+                        tooltip="在生成 SQL 前基于召回 Schema 检测多指标/口径/时间/数据集冲突并向用户发起结构化追问。点击右侧前往子场景独立开启并自定义提示词。"
+                      >
+                        <Space>
+                          <Tag
+                            color={
+                              effectiveChatAppConfig?.QUERY_CLARIFICATION?.enable
+                                ? 'processing'
+                                : 'default'
+                            }
+                          >
+                            {effectiveChatAppConfig?.QUERY_CLARIFICATION?.enable
+                              ? '已开启'
+                              : '未开启'}
+                          </Tag>
+                          <Button
+                            type="link"
+                            size="small"
+                            style={{ padding: 0 }}
+                            onClick={() => setCurrentChatModel('QUERY_CLARIFICATION')}
+                          >
+                            前往配置
+                          </Button>
+                        </Space>
+                      </FormItem>
+                    )}
+                    {item.value === 'QUERY_CLARIFICATION' && (
+                      <FormItem
+                        name={['chatAppConfig', item.value, 'enable']}
+                        label="启用歧义澄清追问"
+                        valuePropName="checked"
+                        tooltip="开启后，在生成 SQL 前会基于已召回的 Schema 检测高风险语义歧义（如多指标/维度/时间口径/数据集冲突），并向用户发起选项化追问；模型留空时继承「意图与问题规划」主模型。"
+                      >
+                        <Switch />
+                      </FormItem>
+                    )}
                     {(item.value === 'INTENT_ANALYSIS' || item.value === 'QUERY_DECOMPOSE') && (
                       <FormItem
                         name={['chatAppConfig', item.value, 'enable']}
@@ -1018,6 +1067,7 @@ const AgentForm: React.FC<Props> = ({
                       <Select
                         allowClear={[
                           'INTENT_ANALYSIS',
+                          'QUERY_CLARIFICATION',
                           'QUERY_DECOMPOSE',
                           'QUERY_DECOMPOSE_NECESSITY',
                           'SMALL_TALK',
@@ -1027,6 +1077,7 @@ const AgentForm: React.FC<Props> = ({
                             ? '请选择用于生成回复的应用模型'
                             : [
                                 'INTENT_ANALYSIS',
+                                'QUERY_CLARIFICATION',
                                 'QUERY_DECOMPOSE',
                                 'QUERY_DECOMPOSE_NECESSITY',
                               ].includes(String(item.value))

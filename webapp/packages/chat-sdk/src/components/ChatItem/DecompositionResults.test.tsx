@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
-import { MsgDataType, SubQuestionGroupType } from '../../common/type';
+import { BizStatusEnum, MsgDataType, SubQuestionGroupType } from '../../common/type';
 import * as service from '../../service';
 import DecompositionResults from './DecompositionResults';
 import ChatItem from './index';
@@ -146,5 +146,66 @@ describe('DecompositionResults', () => {
     expect(
       screen.getByText('超出数据范围：当前助手的数据集中未找到与「用户留存率」相关的数据，无法查询该部分。')
     ).toBeInTheDocument();
+  });
+
+  it('renders interactive clarification card and sends option value when clicked', async () => {
+    const onSendMsg = jest.fn();
+    jest.spyOn(service, 'chatParse').mockResolvedValue({
+      code: 200,
+      data: {
+        queryId: 301,
+        state: 'COMPLETED',
+        bizStatus: BizStatusEnum.NEED_CLARIFICATION,
+        clarification: {
+          ambiguityType: 'METRIC_CONFLICT',
+          question: '您想查询的「销售额」是指销售金额还是销售数量？',
+          options: [
+            {
+              label: '销售金额',
+              value: '查询上个月的销售金额',
+              description: '订单成交总金额',
+            },
+            {
+              label: '销售数量',
+              value: '查询上个月的销售数量',
+              description: '售出商品总件数',
+            },
+          ],
+        },
+      },
+    } as never);
+
+    render(<ChatItem msg="上个月的销售额" isSimpleMode onSendMsg={onSendMsg} />);
+
+    expect(await screen.findByText('请进一步明确查询口径')).toBeInTheDocument();
+    expect(screen.getByText('您想查询的「销售额」是指销售金额还是销售数量？')).toBeInTheDocument();
+    const amountBtn = screen.getByRole('button', { name: /销售金额/ });
+    fireEvent.click(amountBtn);
+
+    expect(onSendMsg).toHaveBeenCalledTimes(1);
+    expect(onSendMsg).toHaveBeenCalledWith('查询上个月的销售金额');
+    expect(amountBtn).toBeDisabled();
+  });
+
+  it('restores persisted clarification card from historical msgData', async () => {
+    const data = {
+      queryId: 302,
+      queryState: 'INVALID',
+      bizStatus: BizStatusEnum.NEED_CLARIFICATION,
+      clarification: {
+        ambiguityType: 'TIME_CALIBER',
+        question: '请问「上个月」是按自然月还是财务月统计？',
+        options: [
+          { label: '自然月', value: '查询上个自然月的销售金额' },
+          { label: '财务月', value: '查询上个财务月的销售金额' },
+        ],
+      },
+    } as MsgDataType;
+
+    render(<ChatItem msg="上个月的销售金额" msgData={data} isSimpleMode />);
+
+    expect(await screen.findByText('请问「上个月」是按自然月还是财务月统计？')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /自然月/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /财务月/ })).toBeInTheDocument();
   });
 });

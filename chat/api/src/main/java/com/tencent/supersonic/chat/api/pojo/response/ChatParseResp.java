@@ -33,6 +33,8 @@ public class ChatParseResp {
     private String agentIntro;
     /** 超出数据范围拒答时的数据范围简介 */
     private String dataScopeIntro;
+    /** 主动发起语义歧义澄清时的追问与候选项（仅主动拦截追问时非空） */
+    private IntentDecision.ClarificationInfo clarification;
     /** 逐需求覆盖判定明细 */
     private List<IntentDecision.RequirementCoverage> requirementCoverages = Lists.newArrayList();
     public ChatParseResp(Long queryId) {

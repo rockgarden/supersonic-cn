@@ -47,7 +47,9 @@ public class ErrorMsgRewriteProcessor implements ParseResultProcessor {
         // 否则会把中文"无匹配数据集"改写为误导性的英文引导语）。
         IntentDecision.BizStatus bizStatus = parseContext.getResponse().getBizStatus();
         if (bizStatus == IntentDecision.BizStatus.NON_DATA_QUERY
-                || bizStatus == IntentDecision.BizStatus.OUT_OF_SCOPE) {
+                || bizStatus == IntentDecision.BizStatus.OUT_OF_SCOPE
+                || (bizStatus == IntentDecision.BizStatus.NEED_CLARIFICATION
+                        && parseContext.getResponse().getClarification() != null)) {
             return false;
         }
         ChatApp chatApp = parseContext.getAgent().getChatAppConfig().get(APP_KEY);

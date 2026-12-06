@@ -217,7 +217,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
         }
 
         ChatParseResp parseResponse = parseContext.getResponse();
-        if (isBusinessRejection(parseResponse.getBizStatus())) {
+        if (isShortCircuitParse(parseResponse)) {
             persistBlockedResult(chatParseReq, buildBlockedResult(parseResponse));
         }
 
@@ -491,11 +491,11 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
     private QueryResult parseAndExecute(ChatParseReq chatParseReq, int dependencyDepth) {
         ChatParseResp parseResp = parse(chatParseReq);
-        // INTENT_ANALYSIS 业务拒答：非数据查询或完全超出数据范围时直接返回简介，不走解析/执行
+        // INTENT_ANALYSIS 业务拒答或主动语义歧义澄清：直接返回简介/追问卡片，不走 SQL 执行
         IntentDecision.BizStatus bizStatus = parseResp.getBizStatus();
-        if (isBusinessRejection(bizStatus)) {
+        if (isShortCircuitParse(parseResp)) {
             QueryResult blocked = buildBlockedResult(parseResp);
-            log.info("chatId:{}, agentId:{}, queryText:{}, intent analysis blocked with {}",
+            log.info("chatId:{}, agentId:{}, queryText:{}, planner short-circuited with {}",
                     chatParseReq.getChatId(), chatParseReq.getAgentId(),
                     chatParseReq.getQueryText(), bizStatus);
             return blocked;
@@ -554,6 +554,19 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 || bizStatus == IntentDecision.BizStatus.OUT_OF_SCOPE;
     }
 
+    private boolean isActiveClarification(ChatParseResp parseResp) {
+        return parseResp != null
+                && parseResp.getBizStatus() == IntentDecision.BizStatus.NEED_CLARIFICATION
+                && parseResp.getClarification() != null
+                && StringUtils.isNotBlank(parseResp.getClarification().getQuestion());
+    }
+
+    private boolean isShortCircuitParse(ChatParseResp parseResp) {
+        return parseResp != null
+                && (isBusinessRejection(parseResp.getBizStatus())
+                        || isActiveClarification(parseResp));
+    }
+
     private QueryResult buildBlockedResult(ChatParseResp parseResp) {
         QueryResult blocked = new QueryResult();
         blocked.setQueryId(parseResp.getQueryId());
@@ -561,7 +574,11 @@ public class ChatQueryServiceImpl implements ChatQueryService {
         blocked.setBizStatus(parseResp.getBizStatus());
         blocked.setAgentIntro(parseResp.getAgentIntro());
         blocked.setDataScopeIntro(parseResp.getDataScopeIntro());
+        blocked.setClarification(parseResp.getClarification());
         blocked.setDecompositionWarning(parseResp.getDecompositionWarning());
+        if (isActiveClarification(parseResp)) {
+            blocked.setTextResult(parseResp.getClarification().getQuestion());
+        }
         if (parseResp.getBizStatus() == IntentDecision.BizStatus.OUT_OF_SCOPE
                 && StringUtils.isNotBlank(parseResp.getErrorMsg())) {
             blocked.setErrorMsg(parseResp.getErrorMsg());

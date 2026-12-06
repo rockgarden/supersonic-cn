@@ -12,6 +12,8 @@ import com.alibaba.fastjson.JSONException;
 import com.alibaba.fastjson.JSONObject;
 import com.tencent.supersonic.chat.api.pojo.IntentDecision;
 import com.tencent.supersonic.chat.api.pojo.QueryPlan;
+import com.tencent.supersonic.chat.api.pojo.response.QueryResp;
+import com.tencent.supersonic.chat.api.pojo.response.QueryResult;
 import com.tencent.supersonic.chat.server.agent.Agent;
 import com.tencent.supersonic.chat.server.executor.PlainTextExecutor;
 import com.tencent.supersonic.headless.api.pojo.DataSetCandidateInfo;
@@ -31,6 +33,7 @@ import com.tencent.supersonic.headless.api.pojo.SemanticParseInfo;
 import com.tencent.supersonic.headless.api.pojo.SchemaMapInfo;
 import com.tencent.supersonic.headless.api.pojo.SubQuestion;
 import com.tencent.supersonic.headless.api.pojo.response.MapResp;
+import com.tencent.supersonic.headless.api.pojo.response.ParseResp;
 import com.tencent.supersonic.headless.chat.parser.ParserConfig;
 import com.tencent.supersonic.headless.server.facade.service.ChatLayerService;
 import dev.langchain4j.data.message.AiMessage;
@@ -40,10 +43,12 @@ import dev.langchain4j.model.input.PromptTemplate;
 import dev.langchain4j.model.output.Response;
 import com.tencent.supersonic.chat.server.pojo.ParseContext;
 import com.tencent.supersonic.chat.server.util.QueryReqConverter;
+import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.Comparator;
@@ -72,8 +77,13 @@ class QueryPlanner {
             Pattern.compile("(?i)\\bhttps?://[a-z0-9._~:/?#\\[\\]@!$&'()*+,;=%-]+");
     private static final double INTENT_LOW_SCORE_THRESHOLD = 60.0;
     private static final double INTENT_NO_MATCH_SCORE_THRESHOLD = 20.0;
+    private static final Set<String> ALLOWED_AMBIGUITY_TYPES = new HashSet<>(Arrays.asList(
+            "METRIC_CONFLICT", "DIMENSION_CONFLICT", "TIME_CALIBER",
+            "DATASET_CONFLICT", "MISSING_SLOT", "OTHER"));
     static final int DEFAULT_SUBQUESTION_MAX_CONCURRENCY = 3;
+    private final Consumer<ParseContext> followUpPreparer;
     private final Predicate<ParseContext> intentAnalysis;
+    private final Predicate<ParseContext> clarification;
     private final Predicate<ParseContext> decomposition;
 
     static void linkDependentSubQuestions(List<SubQuestion> subQuestions) {
@@ -1688,8 +1698,430 @@ class QueryPlanner {
     }
 
 
+    /** 解析歧义澄清追问场景配置：仅在显式开启 QUERY_CLARIFICATION 时生效，模型留空时继承 QUERY_PLANNER。 */
+    static ChatApp resolveClarificationApp(Agent agent) {
+        if (agent == null || agent.getChatAppConfig() == null) {
+            return null;
+        }
+        Map<String, ChatApp> config = agent.getChatAppConfig();
+        ChatApp clarApp = config.get(NL2SQLParser.APP_KEY_QUERY_CLARIFICATION);
+        if (clarApp == null || !clarApp.isEnable()) {
+            return null;
+        }
+        ChatApp effective = new ChatApp();
+        BeanUtils.copyProperties(clarApp, effective);
+        if (StringUtils.isBlank(effective.getPrompt())) {
+            effective.setPrompt(null);
+        }
+        if (effective.getChatModelId() == null && isPlannerEnabled(agent)) {
+            ChatApp planner = config.get(NL2SQLParser.APP_KEY_QUERY_PLANNER);
+            if (planner != null) {
+                effective.setChatModelId(planner.getChatModelId());
+                effective.setChatModelConfig(planner.getChatModelConfig());
+            }
+        }
+        return effective;
+    }
+
+    /** 澄清后自由回复改写所用的模型（按澄清 → 主规划 → 多轮改写 → 意图分析依次回退）。 */
+    static ChatModelConfig resolveClarificationRewriteModel(Agent agent) {
+        if (agent == null || agent.getChatAppConfig() == null) {
+            return null;
+        }
+        ChatApp clarApp = resolveClarificationApp(agent);
+        if (clarApp != null && clarApp.getChatModelId() != null
+                && hasValidModelConfig(clarApp.getChatModelConfig())) {
+            return clarApp.getChatModelConfig();
+        }
+        Map<String, ChatApp> config = agent.getChatAppConfig();
+        for (String key : Arrays.asList(NL2SQLParser.APP_KEY_QUERY_PLANNER,
+                NL2SQLParser.APP_KEY_MULTI_TURN, NL2SQLParser.APP_KEY_INTENT_ANALYSIS)) {
+            ChatApp app = config.get(key);
+            if (app != null && app.isEnable() && app.getChatModelId() != null
+                    && hasValidModelConfig(app.getChatModelConfig())) {
+                return app.getChatModelConfig();
+            }
+        }
+        return null;
+    }
+
+    /** 解析澄清检测模型 JSON 输出，严格校验结构，非法或缺少可执行选项时返回 null（安全放行）。 */
+    static IntentDecision.ClarificationInfo parseClarificationOutput(
+            String output, String originalQuestion) {
+        if (StringUtils.isBlank(output)) {
+            return null;
+        }
+        try {
+            String text = output.trim();
+            if (text.startsWith("```")) {
+                int firstNewline = text.indexOf('\n');
+                if (firstNewline > 0 && text.lastIndexOf("```") > firstNewline) {
+                    text = text.substring(firstNewline + 1, text.lastIndexOf("```")).trim();
+                } else {
+                    text = text.replace("```json", "").replace("```", "").trim();
+                }
+            }
+            JSONObject json = JSON.parseObject(text);
+            if (json == null || !Boolean.TRUE.equals(json.getBoolean("needs_clarification"))) {
+                return null;
+            }
+            String clarificationQuestion = StringUtils.trimToNull(
+                    json.getString("clarification_question"));
+            if (clarificationQuestion == null) {
+                return null;
+            }
+            JSONArray rawOptions = json.getJSONArray("options");
+            if (rawOptions == null || rawOptions.size() < 2) {
+                return null;
+            }
+            List<IntentDecision.ClarificationOption> options = new ArrayList<>();
+            Set<String> seenKeys = new HashSet<>();
+            for (int i = 0; i < rawOptions.size()
+                    && options.size() < NL2SQLParser.MAX_CLARIFICATION_OPTIONS; i++) {
+                JSONObject item = rawOptions.getJSONObject(i);
+                if (item == null) {
+                    continue;
+                }
+                String label = StringUtils.trimToNull(item.getString("label"));
+                String value = StringUtils.trimToNull(item.getString("value"));
+                if (label == null || value == null) {
+                    continue;
+                }
+                String dedupKey = label.toLowerCase(Locale.ROOT) + "::"
+                        + value.toLowerCase(Locale.ROOT);
+                if (!seenKeys.add(dedupKey)) {
+                    continue;
+                }
+                IntentDecision.ClarificationOption option =
+                        new IntentDecision.ClarificationOption();
+                option.setLabel(label);
+                option.setValue(value);
+                option.setDescription(StringUtils.trimToNull(item.getString("description")));
+                options.add(option);
+            }
+            if (options.size() < 2) {
+                return null;
+            }
+            String rawType = StringUtils.trimToEmpty(json.getString("ambiguity_type"))
+                    .toUpperCase(Locale.ROOT);
+            String ambiguityType = ALLOWED_AMBIGUITY_TYPES.contains(rawType) ? rawType : "OTHER";
+            IntentDecision.ClarificationInfo info = new IntentDecision.ClarificationInfo();
+            info.setAmbiguityType(ambiguityType);
+            info.setQuestion(clarificationQuestion);
+            info.setOptions(options);
+            info.setReason(StringUtils.trimToNull(json.getString("reason")));
+            info.setOriginalQuestion(StringUtils.trimToNull(originalQuestion));
+            return info;
+        } catch (Exception e) {
+            LOGGER.warn("QUERY_CLARIFICATION output is not valid JSON: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Step 0.5：澄清追问的下一轮回复合并（CLEAR Rewrite 闭环）。
+     * 若紧邻上一轮是系统主动发起的歧义追问，则：
+     * 1. 记录连续澄清轮数和澄清历史，防止下一轮陷入重复追问；
+     * 2. 若用户直接点击了完整选项 value，无需再次改写；
+     * 3. 若用户仅回复了选项 label，直接映射为对应完整 value；
+     * 4. 若用户自由输入短回复（如“按实付金额，自然月”），结合原问题与追问选项改写为完整自包含问句。
+     */
+    static void prepareClarificationFollowUp(NL2SQLParser parser, ParseContext parseContext) {
+        if (parseContext == null || parseContext.getRequest() == null
+                || !parseContext.isAgentEnabled() || !parseContext.enableLLM()
+                || parseContext.getRequest().isDecompositionChild()
+                || parseContext.getRequest().getSelectedParse() != null) {
+            return;
+        }
+        Integer chatId = parseContext.getRequest().getChatId();
+        String currentText = StringUtils.trimToNull(parseContext.getRequest().getQueryText());
+        if (chatId == null || currentText == null) {
+            return;
+        }
+        List<QueryResp> recent = parser.getRecentChatQueries(
+                chatId, parseContext.getRequest().getQueryId(),
+                NL2SQLParser.MAX_CONSECUTIVE_CLARIFICATIONS + 1);
+        if (CollectionUtils.isEmpty(recent)) {
+            return;
+        }
+        QueryResp last = recent.get(0);
+        if (!isActiveClarificationQuery(last)) {
+            return;
+        }
+        int consecutive = 0;
+        for (QueryResp item : recent) {
+            if (isActiveClarificationQuery(item)) {
+                consecutive++;
+            } else {
+                break;
+            }
+        }
+        parseContext.setConsecutiveClarificationCount(consecutive);
+        IntentDecision.ClarificationInfo lastClarification =
+                last.getQueryResult().getClarification();
+        String originalQuestion = StringUtils.defaultIfBlank(
+                lastClarification.getOriginalQuestion(), last.getQueryText());
+        parseContext.setClarificationHistory(buildClarificationHistorySummary(
+                originalQuestion, lastClarification, currentText));
+        // 上一轮是澄清卡片（无历史 SQL），避免旧多轮改写误拿更早的历史 SQL 污染本次澄清回复
+        parseContext.setSkipRewriteMultiTurn(true);
+
+        List<IntentDecision.ClarificationOption> options = lastClarification.getOptions();
+        if (CollectionUtils.isNotEmpty(options)) {
+            for (IntentDecision.ClarificationOption option : options) {
+                if (option != null && StringUtils.isNotBlank(option.getValue())
+                        && currentText.equalsIgnoreCase(option.getValue().trim())) {
+                    return;
+                }
+            }
+            for (IntentDecision.ClarificationOption option : options) {
+                if (option != null && StringUtils.isNotBlank(option.getLabel())
+                        && StringUtils.isNotBlank(option.getValue())
+                        && currentText.equalsIgnoreCase(option.getLabel().trim())) {
+                    parseContext.setRewrittenQueryText(option.getValue().trim());
+                    LOGGER.info("Clarification label matched directly: '{}' -> '{}'",
+                            currentText, option.getValue().trim());
+                    return;
+                }
+            }
+        }
+
+        String merged = rewriteClarificationReply(
+                parseContext.getAgent(), originalQuestion, lastClarification, currentText);
+        if (StringUtils.isNotBlank(merged) && !StringUtils.equals(merged, currentText)) {
+            parseContext.setRewrittenQueryText(merged);
+            LOGGER.info("Clarification follow-up rewritten: original='{}', reply='{}' -> '{}'",
+                    originalQuestion, currentText, merged);
+        }
+    }
+
+    private static boolean isActiveClarificationQuery(QueryResp queryResp) {
+        if (queryResp == null || queryResp.getQueryResult() == null) {
+            return false;
+        }
+        QueryResult result = queryResp.getQueryResult();
+        return result.getBizStatus() == IntentDecision.BizStatus.NEED_CLARIFICATION
+                && result.getClarification() != null
+                && StringUtils.isNotBlank(result.getClarification().getQuestion());
+    }
+
+    private static String buildClarificationHistorySummary(String originalQuestion,
+            IntentDecision.ClarificationInfo clarification, String userReply) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("原问题：").append(StringUtils.defaultString(originalQuestion));
+        sb.append("；系统追问：").append(StringUtils.defaultString(clarification.getQuestion()));
+        if (CollectionUtils.isNotEmpty(clarification.getOptions())) {
+            String labels = clarification.getOptions().stream()
+                    .filter(Objects::nonNull)
+                    .map(IntentDecision.ClarificationOption::getLabel)
+                    .filter(StringUtils::isNotBlank)
+                    .collect(Collectors.joining(" / "));
+            if (StringUtils.isNotBlank(labels)) {
+                sb.append("（候选项：").append(labels).append("）");
+            }
+        }
+        sb.append("；用户回复：").append(userReply);
+        return sb.toString();
+    }
+
+    private static String rewriteClarificationReply(Agent agent, String originalQuestion,
+            IntentDecision.ClarificationInfo clarification, String userReply) {
+        if (StringUtils.isBlank(originalQuestion) || StringUtils.isBlank(userReply)) {
+            return null;
+        }
+        ChatModelConfig modelConfig = resolveClarificationRewriteModel(agent);
+        if (modelConfig != null) {
+            ChatModelConfig bounded = boundedModelConfig(
+                    modelConfig, NL2SQLParser.MAX_CLARIFICATION_TIMEOUT_SECONDS);
+            if (bounded != null) {
+                try {
+                    StringBuilder optionLines = new StringBuilder();
+                    if (CollectionUtils.isNotEmpty(clarification.getOptions())) {
+                        for (int i = 0; i < clarification.getOptions().size(); i++) {
+                            IntentDecision.ClarificationOption opt =
+                                    clarification.getOptions().get(i);
+                            if (opt == null) {
+                                continue;
+                            }
+                            optionLines.append(i + 1).append(". ")
+                                    .append(StringUtils.defaultString(opt.getLabel()));
+                            if (StringUtils.isNotBlank(opt.getDescription())) {
+                                optionLines.append("（").append(opt.getDescription()).append("）");
+                            }
+                            if (StringUtils.isNotBlank(opt.getValue())) {
+                                optionLines.append(" => ").append(opt.getValue());
+                            }
+                            optionLines.append("\n");
+                        }
+                    }
+                    String promptText = "#Task: Combine the original data query question with "
+                            + "the user's clarification reply into ONE complete, self-contained, "
+                            + "unambiguous data query question.\n"
+                            + "#Rules:\n"
+                            + "1. Preserve all entities, filters, dimensions, and time ranges "
+                            + "from the original question, applying the user's chosen caliber.\n"
+                            + "2. If the user completely switched to a brand-new unrelated "
+                            + "question instead of answering the clarification, return ONLY the "
+                            + "user's new question as-is.\n"
+                            + "3. Output ONLY the final single-line question text with no quotes "
+                            + "or explanations.\n"
+                            + "Original Question: " + originalQuestion + "\n"
+                            + "Clarification Asked: "
+                            + StringUtils.defaultString(clarification.getQuestion()) + "\n"
+                            + "Options Provided:\n" + optionLines
+                            + "User Reply: " + userReply + "\n"
+                            + "Rewritten Question:";
+                    ChatLanguageModel model = ModelProvider.getChatModel(bounded);
+                    long startTime = System.currentTimeMillis();
+                    Response<AiMessage> response = model.generate(
+                            Prompt.from(promptText).toUserMessage());
+                    String rewritten = response == null || response.content() == null
+                            ? null : StringUtils.trimToNull(response.content().text());
+                    KeyPipelineLogUtils.logTimedCall(PLANNER_LOG,
+                            "QUERY_PLANNER:CLARIFICATION_REWRITE",
+                            userReply, promptText, rewritten, startTime);
+                    if (rewritten != null
+                            && rewritten.length() <= NL2SQLParser.MAX_DECOMPOSE_QUESTION_LENGTH) {
+                        return rewritten;
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("Clarification follow-up rewrite failed; using fallback merge", e);
+                }
+            }
+        }
+        // 模型不可用或失败时，对短回复做确定性兜底合并，避免丢失原问题上下文
+        if (userReply.length() <= 40) {
+            return originalQuestion + "（" + userReply + "）";
+        }
+        return null;
+    }
+
+    /**
+     * Step 2.5：基于已召回 Schema 的语义歧义检测与澄清追问。
+     * 仅在显式开启 QUERY_CLARIFICATION 且存在真实非兜底候选数据集时运行；
+     * 检测到高风险语义歧义且 LLM 输出至少 2 个有效候选项时返回 true 并短路后续 SQL 解析。
+     */
+    static boolean executeClarification(NL2SQLParser parser, ParseContext parseContext) {
+        if (parseContext == null || parseContext.getRequest() == null
+                || !parseContext.isAgentEnabled() || !parseContext.enableLLM()
+                || parseContext.getRequest().isDecompositionChild()
+                || parseContext.getRequest().getDataSetId() != null
+                || parseContext.getRequest().getSelectedParse() != null) {
+            return false;
+        }
+        if (parseContext.isPlanUncertain() || parseContext.isNoMatchingDataSet()
+                || (parseContext.getIntentResult() != null
+                        && parseContext.getIntentResult().isBlocked())) {
+            return false;
+        }
+        if (parseContext.getConsecutiveClarificationCount()
+                >= NL2SQLParser.MAX_CONSECUTIVE_CLARIFICATIONS) {
+            LOGGER.info("QUERY_CLARIFICATION skipped: consecutive clarification cap ({}) reached",
+                    parseContext.getConsecutiveClarificationCount());
+            return false;
+        }
+        ChatApp clarApp = resolveClarificationApp(parseContext.getAgent());
+        if (clarApp == null) {
+            return false;
+        }
+        ChatModelConfig modelConfig = clarApp.getChatModelConfig();
+        if (clarApp.getChatModelId() == null || !hasValidModelConfig(modelConfig)) {
+            LOGGER.warn("QUERY_CLARIFICATION skipped: enabled app has incomplete model config");
+            return false;
+        }
+        QueryNLReq queryNLReq = QueryReqConverter.buildDecomposeQueryNLReq(parseContext);
+        String question = StringUtils.trimToNull(queryNLReq.getQueryText());
+        if (question == null || question.length() > NL2SQLParser.MAX_DECOMPOSE_QUESTION_LENGTH) {
+            return false;
+        }
+        Set<Long> allowedDataSetIds = queryNLReq.getDataSetIds();
+        try {
+            MapResp mapResp;
+            if (parseContext.matchesIntentMapCache(question, allowedDataSetIds)) {
+                mapResp = parseContext.getIntentMapResp();
+            } else {
+                ChatLayerService chatLayerService = ContextUtils.getBean(ChatLayerService.class);
+                mapResp = chatLayerService.map(queryNLReq);
+                if (mapResp != null) {
+                    parseContext.cacheIntentMap(mapResp, question, allowedDataSetIds);
+                }
+            }
+            if (mapResp == null || mapResp.isDataSetRecallFailed()
+                    || CollectionUtils.isEmpty(mapResp.getDataSetCandidates())) {
+                return false;
+            }
+            List<DataSetCandidateInfo> candidates = mapResp.getDataSetCandidates().stream()
+                    .filter(candidate -> candidate != null && candidate.getDataSetId() != null
+                            && !candidate.isFallback()
+                            && (CollectionUtils.isEmpty(allowedDataSetIds)
+                                    || allowedDataSetIds.contains(candidate.getDataSetId()))
+                            && candidate.getDataSetSchema() != null
+                            && candidate.getDataSetSchema().getDataSet() != null)
+                    .sorted(Comparator.comparingDouble(DataSetCandidateInfo::getScore).reversed()
+                            .thenComparing(DataSetCandidateInfo::getDataSetId))
+                    .limit(NL2SQLParser.MAX_DECOMPOSE_DATASETS)
+                    .collect(Collectors.toList());
+            if (candidates.isEmpty()) {
+                return false;
+            }
+            Map<String, Object> variables = new HashMap<>();
+            variables.put("question", question);
+            variables.put("candidate_datasets", parser.buildCandidateSummary(candidates));
+            variables.put("clarification_history",
+                    StringUtils.defaultIfBlank(parseContext.getClarificationHistory(), "无"));
+            Prompt prompt = PromptRegistry.getInstance()
+                    .render(NL2SQLParser.APP_KEY_QUERY_CLARIFICATION, null,
+                            clarApp.getPrompt(), variables)
+                    .toLangChainPrompt();
+            if (prompt.text().length() > NL2SQLParser.MAX_CLARIFICATION_PROMPT_LENGTH) {
+                LOGGER.warn("QUERY_CLARIFICATION skipped: prompt exceeds length limit ({})",
+                        prompt.text().length());
+                return false;
+            }
+            ChatModelConfig bounded = boundedModelConfig(
+                    modelConfig, NL2SQLParser.MAX_CLARIFICATION_TIMEOUT_SECONDS);
+            if (bounded == null) {
+                LOGGER.warn("QUERY_CLARIFICATION skipped: model timeout is missing or invalid");
+                return false;
+            }
+            ChatLanguageModel model = ModelProvider.getChatModel(bounded);
+            long startTime = System.currentTimeMillis();
+            Response<AiMessage> response = model.generate(prompt.toUserMessage());
+            String output = response == null || response.content() == null
+                    ? null : response.content().text();
+            KeyPipelineLogUtils.logTimedCall(PLANNER_LOG,
+                    isPlannerEnabled(parseContext.getAgent())
+                            ? "QUERY_PLANNER:CLARIFICATION" : "QUERY_CLARIFICATION",
+                    question, prompt.text(), output, startTime);
+            IntentDecision.ClarificationInfo info = parseClarificationOutput(output, question);
+            if (info == null) {
+                return false;
+            }
+            parseContext.setClarificationInfo(info);
+            parseContext.setDecompositionWarning(null);
+            parseContext.getResponse().setBizStatus(IntentDecision.BizStatus.NEED_CLARIFICATION);
+            parseContext.getResponse().setClarification(info);
+            parseContext.getResponse().setState(ParseResp.ParseState.COMPLETED);
+            LOGGER.info("QUERY_CLARIFICATION intercepted: type={}, options={}, reason={}",
+                    info.getAmbiguityType(), info.getOptions().size(), info.getReason());
+            return true;
+        } catch (Exception e) {
+            LOGGER.warn("QUERY_CLARIFICATION failed; continuing with normal SQL parsing", e);
+            return false;
+        }
+    }
+
     QueryPlanner(Predicate<ParseContext> intentAnalysis, Predicate<ParseContext> decomposition) {
+        this(c -> { }, intentAnalysis, c -> false, decomposition);
+    }
+
+    QueryPlanner(Consumer<ParseContext> followUpPreparer,
+            Predicate<ParseContext> intentAnalysis,
+            Predicate<ParseContext> clarification,
+            Predicate<ParseContext> decomposition) {
+        this.followUpPreparer = followUpPreparer == null ? c -> { } : followUpPreparer;
         this.intentAnalysis = intentAnalysis;
+        this.clarification = clarification == null ? c -> false : clarification;
         this.decomposition = decomposition;
     }
 
@@ -1710,7 +2142,8 @@ class QueryPlanner {
             Map<String, ChatApp> config = context.getAgent().getChatAppConfig();
             boolean enabled = config != null && java.util.stream.Stream.of(
                     QueryNLReq.APP_KEY_QUERY_PLANNER, QueryNLReq.APP_KEY_INTENT_ANALYSIS,
-                    QueryNLReq.APP_KEY_QUERY_DECOMPOSE).map(config::get)
+                    QueryNLReq.APP_KEY_QUERY_CLARIFICATION, QueryNLReq.APP_KEY_QUERY_DECOMPOSE)
+                    .map(config::get)
                     .anyMatch(app -> app != null && app.isEnable());
             if (!enabled) {
                 plan.setType(QueryPlan.PlanType.SKIPPED);
@@ -1719,6 +2152,7 @@ class QueryPlanner {
         }
         context.setCollectSubQuestions(true);
         try {
+            followUpPreparer.accept(context);
             if (intentAnalysis.test(context)) {
                 plan.setIntercepted(true);
                 plan.setBlocked(true);
@@ -1726,6 +2160,11 @@ class QueryPlanner {
                         == IntentDecision.BizStatus.NON_DATA_QUERY
                         || context.isRouteToPlainText()
                         ? QueryPlan.PlanType.NON_DATA_QUERY : QueryPlan.PlanType.OUT_OF_SCOPE);
+            } else if (clarification.test(context)) {
+                plan.setIntercepted(true);
+                plan.setBlocked(true);
+                plan.setType(QueryPlan.PlanType.CLARIFICATION);
+                plan.setClarification(context.getClarificationInfo());
             } else if (decomposition.test(context)) {
                 if (context.getPlannedSubQuestions() != null) {
                     plan.setType(QueryPlan.PlanType.MULTI_STEP);
@@ -1758,6 +2197,9 @@ class QueryPlanner {
             plan.setDetectedBizStatus(detected);
             plan.setAgentIntro(context.getResponse().getAgentIntro());
             plan.setDataScopeIntro(context.getResponse().getDataScopeIntro());
+            if (plan.getClarification() == null) {
+                plan.setClarification(context.getResponse().getClarification());
+            }
             return plan;
         } finally {
             context.setCollectSubQuestions(false);

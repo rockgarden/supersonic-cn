@@ -51,4 +51,6 @@ public class QueryResult {
     private String agentIntro;
     /** 超出数据范围拒答时的数据范围简介 */
     private String dataScopeIntro;
+    /** 主动发起语义歧义澄清时的追问与候选项 */
+    private IntentDecision.ClarificationInfo clarification;
 }

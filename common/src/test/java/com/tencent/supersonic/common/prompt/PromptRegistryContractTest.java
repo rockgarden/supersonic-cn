@@ -13,18 +13,19 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * CI contract tests validating all 27 built-in prompt templates (25 prompts + 2 fragments)
+ * CI contract tests validating all 28 built-in prompt templates (26 prompts + 2 fragments)
  * across default, zh-cn, and en-us profiles.
  */
 class PromptRegistryContractTest {
 
     private static final List<String> ALL_MANAGED_PROMPT_IDS = List.of(
-            // Chat (12)
+            // Chat (13)
             "S2SQL_PARSER",
             "S2SQL_CORRECTOR",
             "PHYSICAL_SQL_CORRECTOR",
             "UNIT_COMPLETION_PARSER",
             "INTENT_ANALYSIS",
+            "QUERY_CLARIFICATION",
             "QUERY_DECOMPOSE",
             "QUERY_DECOMPOSE_NECESSITY",
             "REWRITE_MULTI_TURN",
@@ -112,7 +113,7 @@ class PromptRegistryContractTest {
     void enUsAndZhCnProfilesProvideCompleteSuitesAndUnknownProfileFallsBackToDefault() {
         PromptRegistry registry = new PromptRegistry();
 
-        // Both en-us and zh-cn provide complete 27/27 suites
+        // Both en-us and zh-cn provide complete 28/28 suites
         for (String profile : List.of("en-us", "zh-cn")) {
             for (String id : ALL_MANAGED_PROMPT_IDS) {
                 PromptDefinition def = registry.get(id, profile);

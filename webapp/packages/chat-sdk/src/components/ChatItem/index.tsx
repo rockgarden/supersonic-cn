@@ -1,6 +1,8 @@
 import {
   BizStatusEnum,
   ChatContextType,
+  ClarificationInfoType,
+  ClarificationOptionType,
   DateInfoType,
   EntityInfoType,
   FilterItemType,
@@ -134,6 +136,8 @@ const ChatItem: React.FC<Props> = ({
   }, []);
   const [agentIntro, setAgentIntro] = useState('');
   const [dataScopeIntro, setDataScopeIntro] = useState('');
+  const [clarification, setClarification] = useState<ClarificationInfoType | undefined>(undefined);
+  const [selectedClarificationOption, setSelectedClarificationOption] = useState('');
   const resetState = () => {
     setParseLoading(false);
     setParseTimeCost(undefined);
@@ -157,6 +161,8 @@ const ChatItem: React.FC<Props> = ({
     setBizStatus(BizStatusEnum.NONE);
     setAgentIntro('');
     setDataScopeIntro('');
+    setClarification(undefined);
+    setSelectedClarificationOption('');
   };
 
   const prefixCls = `${PREFIX_CLS}-item`;
@@ -313,11 +319,14 @@ const ChatItem: React.FC<Props> = ({
       bizStatus: parseBizStatus,
       agentIntro: parseAgentIntro,
       dataScopeIntro: parseDataScopeIntro,
+      clarification: parseClarification,
     } = data || {};
     setDecompositionWarning(parseWarning || '');
     setBizStatus(parseBizStatus || BizStatusEnum.NONE);
     setAgentIntro(parseAgentIntro || '');
     setDataScopeIntro(parseDataScopeIntro || '');
+    setClarification(parseClarification);
+    setSelectedClarificationOption('');
     if (code === 200 && subQuestionGroups?.length) {
       setDecompositionGroups(subQuestionGroups);
       setDecompositionError('');
@@ -371,10 +380,13 @@ const ChatItem: React.FC<Props> = ({
     setDecompositionGroups([]);
     setDecompositionError('');
     const parses = selectedParses?.concat(candidateParses || []) || [];
+    const isActiveClarification =
+      parseBizStatus === BizStatusEnum.NEED_CLARIFICATION && Boolean(parseClarification?.question);
     if (
       code === 200 &&
       (parseBizStatus === BizStatusEnum.NON_DATA_QUERY ||
-        parseBizStatus === BizStatusEnum.OUT_OF_SCOPE)
+        parseBizStatus === BizStatusEnum.OUT_OF_SCOPE ||
+        isActiveClarification)
     ) {
       setExecuteMode(false);
       setParseInfo({ queryId } as any);
@@ -386,6 +398,7 @@ const ChatItem: React.FC<Props> = ({
           bizStatus: parseBizStatus,
           agentIntro: parseAgentIntro,
           dataScopeIntro: parseDataScopeIntro,
+          clarification: parseClarification,
           decompositionWarning: parseWarning,
         } as MsgDataType,
         false
@@ -433,12 +446,18 @@ const ChatItem: React.FC<Props> = ({
       setBizStatus(msgData.bizStatus || BizStatusEnum.NONE);
       setAgentIntro(msgData.agentIntro || '');
       setDataScopeIntro(msgData.dataScopeIntro || '');
+      setClarification(msgData.clarification);
+      setSelectedClarificationOption('');
       const isDecomposed = Boolean(
         msgData.decompositionStatus || msgData.relatedResults?.length,
       );
+      const isActiveClarification =
+        msgData.bizStatus === BizStatusEnum.NEED_CLARIFICATION &&
+        Boolean(msgData.clarification?.question);
       const isRejected =
         msgData.bizStatus === BizStatusEnum.NON_DATA_QUERY ||
-        msgData.bizStatus === BizStatusEnum.OUT_OF_SCOPE;
+        msgData.bizStatus === BizStatusEnum.OUT_OF_SCOPE ||
+        isActiveClarification;
       const parseInfoOptionsValue = isDecomposed
         ? []
         : parseInfos && parseInfos.length > 0
@@ -638,6 +657,15 @@ const ChatItem: React.FC<Props> = ({
     onSendMsg?.(question.queryText);
   };
 
+  const onSelectClarificationOption = (option: ClarificationOptionType) => {
+    const nextQuery = (option.value || option.label || '').trim();
+    if (!nextQuery || selectedClarificationOption) {
+      return;
+    }
+    setSelectedClarificationOption(nextQuery);
+    onSendMsg?.(nextQuery);
+  };
+
   const contentClass = classNames(`${prefixCls}-content`, {
     [`${prefixCls}-content-mobile`]: isMobile,
   });
@@ -729,6 +757,50 @@ const ChatItem: React.FC<Props> = ({
                   </div>
                 }
               />
+            )}
+
+            {bizStatus === BizStatusEnum.NEED_CLARIFICATION && clarification?.question && (
+              <div className={`${prefixCls}-clarification-card`}>
+                <div className={`${prefixCls}-clarification-title`}>请进一步明确查询口径</div>
+                <div className={`${prefixCls}-clarification-question`}>
+                  {clarification.question}
+                </div>
+                {Boolean(clarification.options?.length) && (
+                  <div className={`${prefixCls}-clarification-options`}>
+                    {clarification.options.map((option, index) => {
+                      const optionValue = (option.value || option.label || '').trim();
+                      const isSelected =
+                        Boolean(selectedClarificationOption) &&
+                        selectedClarificationOption === optionValue;
+                      return (
+                        <button
+                          type="button"
+                          key={`${option.label}-${index}`}
+                          className={classNames(`${prefixCls}-clarification-option`, {
+                            [`${prefixCls}-clarification-option-selected`]: isSelected,
+                            [`${prefixCls}-clarification-option-disabled`]:
+                              Boolean(selectedClarificationOption) && !isSelected,
+                          })}
+                          disabled={Boolean(selectedClarificationOption)}
+                          onClick={() => onSelectClarificationOption(option)}
+                        >
+                          <span className={`${prefixCls}-clarification-option-label`}>
+                            {option.label}
+                          </span>
+                          {option.description && (
+                            <span className={`${prefixCls}-clarification-option-desc`}>
+                              {option.description}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className={`${prefixCls}-clarification-hint`}>
+                  点击上方选项继续查询，或在输入框中直接补充说明。
+                </div>
+              </div>
             )}
 
             {decompositionWarning && (

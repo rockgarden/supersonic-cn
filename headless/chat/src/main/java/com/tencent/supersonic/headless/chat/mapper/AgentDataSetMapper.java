@@ -968,7 +968,8 @@ public class AgentDataSetMapper extends BaseMapper {
             return null;
         }
         for (String key : Arrays.asList(QueryNLReq.APP_KEY_QUERY_PLANNER,
-                QueryNLReq.APP_KEY_QUERY_DECOMPOSE, QueryNLReq.APP_KEY_INTENT_ANALYSIS)) {
+                QueryNLReq.APP_KEY_QUERY_DECOMPOSE, QueryNLReq.APP_KEY_INTENT_ANALYSIS,
+                QueryNLReq.APP_KEY_QUERY_CLARIFICATION)) {
             ChatApp app = config.get(key);
             if (app != null && app.isEnable()) {
                 return app;

@@ -52,6 +52,12 @@ public class ParseContext {
     private boolean routeToPlainText;
     /** 路由至 PlainTextParser 的意图判定原因（用于审计与日志） */
     private String plainTextRouteReason;
+    /** 主动发起语义歧义澄清时的追问与候选项 */
+    private IntentDecision.ClarificationInfo clarificationInfo;
+    /** 上一轮澄清交互摘要（供当前轮防重复追问使用） */
+    private String clarificationHistory;
+    /** 连续澄清追问轮数（防无限追问循环护栏） */
+    private int consecutiveClarificationCount;
 
     public ParseContext(ChatParseReq request, ChatParseResp response) {
         this.request = request;

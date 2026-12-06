@@ -75,6 +75,32 @@ public class IntentDecision {
         private boolean fallback;
     }
 
+    /** 歧义澄清候选选项 */
+    @Data
+    public static class ClarificationOption implements Serializable {
+        /** 选项短标题，面向前端按钮展示 */
+        private String label;
+        /** 选中该选项后直接发送的完整无歧义问题 */
+        private String value;
+        /** 业务口径简述（可选） */
+        private String description;
+    }
+
+    /** 语义歧义澄清追问负载 */
+    @Data
+    public static class ClarificationInfo implements Serializable {
+        /** 歧义类型：METRIC_CONFLICT / DIMENSION_CONFLICT / TIME_CALIBER / DATASET_CONFLICT / MISSING_SLOT / OTHER */
+        private String ambiguityType;
+        /** 面向用户的简洁追问文案 */
+        private String question;
+        /** 基于真实 Schema 生成的可点击候选选项（2~4 项） */
+        private List<ClarificationOption> options = new ArrayList<>();
+        /** 歧义判定依据（用于日志与审计） */
+        private String reason;
+        /** 触发追问的原始用户问题（供下一轮自由回复改写闭环使用） */
+        private String originalQuestion;
+    }
+
     /** 意图分析整体结果 */
     @Data
     public static class IntentAnalysisResult implements Serializable {

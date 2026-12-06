@@ -56,6 +56,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -838,6 +839,98 @@ class ChatQueryServiceImplTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void activeClarificationPersistsAndShortCircuitsParseAndExecute() {
+        ChatQueryServiceImpl spyService = spy(new ChatQueryServiceImpl());
+        ChatManageService manageService = mock(ChatManageService.class);
+        AgentService agentService = mock(AgentService.class);
+        ReflectionTestUtils.setField(spyService, "chatManageService", manageService);
+        ReflectionTestUtils.setField(spyService, "agentService", agentService);
+        ReflectionTestUtils.setField(spyService, "chatQueryParsers", Collections.singletonList(
+                new ChatQueryParser() {
+                    @Override
+                    public boolean accept(ParseContext parseContext) {
+                        return true;
+                    }
+
+                    @Override
+                    public void parse(ParseContext parseContext) {
+                        IntentDecision.ClarificationOption opt1 = new IntentDecision.ClarificationOption();
+                        opt1.setLabel("销售金额");
+                        opt1.setValue("查询上个月的销售金额");
+                        IntentDecision.ClarificationOption opt2 = new IntentDecision.ClarificationOption();
+                        opt2.setLabel("销售数量");
+                        opt2.setValue("查询上个月的销售数量");
+                        IntentDecision.ClarificationInfo clar = new IntentDecision.ClarificationInfo();
+                        clar.setAmbiguityType("METRIC_CONFLICT");
+                        clar.setQuestion("您指销售金额还是销售数量？");
+                        clar.setOptions(Arrays.asList(opt1, opt2));
+                        clar.setOriginalQuestion("上个月的销售额");
+                        parseContext.getResponse().setBizStatus(IntentDecision.BizStatus.NEED_CLARIFICATION);
+                        parseContext.getResponse().setClarification(clar);
+                        parseContext.getResponse().setState(ParseResp.ParseState.COMPLETED);
+                    }
+                }));
+        ReflectionTestUtils.setField(spyService, "parseResultProcessors", Collections.emptyList());
+
+        Agent agent = new Agent();
+        agent.setId(4);
+        when(agentService.getAgent(4)).thenReturn(agent);
+        when(manageService.createChatQuery(any(ChatParseReq.class))).thenReturn(77L);
+
+        ChatParseReq req = ChatParseReq.builder()
+                .queryText("上个月的销售额").chatId(3).agentId(4).user(User.get(1L, "user")).build();
+
+        QueryResult result = spyService.parseAndExecute(req);
+
+        assertNotNull(result);
+        assertEquals(IntentDecision.BizStatus.NEED_CLARIFICATION, result.getBizStatus());
+        assertEquals(QueryState.INVALID, result.getQueryState());
+        assertNotNull(result.getClarification());
+        assertEquals("您指销售金额还是销售数量？", result.getTextResult());
+        assertEquals(2, result.getClarification().getOptions().size());
+        verify(spyService, never()).execute(any(ChatExecuteReq.class));
+        verify(manageService, times(1)).saveQueryResult(any(ChatExecuteReq.class),
+                any(QueryResult.class));
+    }
+
+    @Test
+    void passiveNeedClarificationWithoutPayloadDoesNotPersistAsBlocked() {
+        ChatQueryServiceImpl spyService = spy(new ChatQueryServiceImpl());
+        ChatManageService manageService = mock(ChatManageService.class);
+        AgentService agentService = mock(AgentService.class);
+        ReflectionTestUtils.setField(spyService, "chatManageService", manageService);
+        ReflectionTestUtils.setField(spyService, "agentService", agentService);
+        ReflectionTestUtils.setField(spyService, "chatQueryParsers", Collections.singletonList(
+                new ChatQueryParser() {
+                    @Override
+                    public boolean accept(ParseContext parseContext) {
+                        return true;
+                    }
+
+                    @Override
+                    public void parse(ParseContext parseContext) {
+                        parseContext.getResponse().setBizStatus(IntentDecision.BizStatus.NEED_CLARIFICATION);
+                        parseContext.getResponse().setState(ParseResp.ParseState.COMPLETED);
+                    }
+                }));
+        ReflectionTestUtils.setField(spyService, "parseResultProcessors", Collections.emptyList());
+
+        Agent agent = new Agent();
+        agent.setId(4);
+        when(agentService.getAgent(4)).thenReturn(agent);
+        when(manageService.createChatQuery(any(ChatParseReq.class))).thenReturn(78L);
+
+        ChatParseReq req = ChatParseReq.builder()
+                .queryText("按部门呢").chatId(3).agentId(4).user(User.get(1L, "user")).build();
+
+        ChatParseResp resp = spyService.parse(req);
+        assertEquals(IntentDecision.BizStatus.NEED_CLARIFICATION, resp.getBizStatus());
+        assertNull(resp.getClarification());
+        verify(manageService, never()).saveQueryResult(any(ChatExecuteReq.class),
+                any(QueryResult.class));
     }
 
     private SubQuestion dependentQuestion() {

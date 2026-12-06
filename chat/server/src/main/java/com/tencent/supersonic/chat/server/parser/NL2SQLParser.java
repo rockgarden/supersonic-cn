@@ -73,6 +73,8 @@ public class NL2SQLParser implements ChatQueryParser {
     public static final String APP_KEY_DECOMPOSE_NECESSITY = "QUERY_DECOMPOSE_NECESSITY";
     /** 意图识别与需求分析前置场景：区分非数据查询、提取原子需求、按需求做数据集覆盖三态判定 */
     public static final String APP_KEY_INTENT_ANALYSIS = QueryNLReq.APP_KEY_INTENT_ANALYSIS;
+    /** 语义歧义澄清追问场景：基于召回 Schema 检测口径/字段/数据集歧义并发起结构化追问 */
+    public static final String APP_KEY_QUERY_CLARIFICATION = QueryNLReq.APP_KEY_QUERY_CLARIFICATION;
     static final int MAX_DECOMPOSE_DATASETS = 8;
     static final int MAX_DECOMPOSE_SUBQUESTIONS = 8;
     static final int MAX_DECOMPOSE_QUESTION_LENGTH = 2000;
@@ -80,6 +82,10 @@ public class NL2SQLParser implements ChatQueryParser {
     static final long MAX_DECOMPOSE_TIMEOUT_SECONDS = 30L;
     static final int MAX_INTENT_ANALYSIS_PROMPT_LENGTH = 4000;
     static final long MAX_INTENT_ANALYSIS_TIMEOUT_SECONDS = 30L;
+    static final int MAX_CLARIFICATION_PROMPT_LENGTH = 12000;
+    static final long MAX_CLARIFICATION_TIMEOUT_SECONDS = 30L;
+    static final int MAX_CLARIFICATION_OPTIONS = 4;
+    static final int MAX_CONSECUTIVE_CLARIFICATIONS = 2;
     static final int MAX_PLANNER_ATTEMPTS = 2;
     static final String QUERY_DECOMPOSE_INSTRUCTION =
             PromptRegistry.getInstance().getTemplate(APP_KEY_QUERY_DECOMPOSE);
@@ -89,6 +95,8 @@ public class NL2SQLParser implements ChatQueryParser {
             PromptRegistry.getInstance().getTemplate(APP_KEY_DECOMPOSE_NECESSITY);
     static final String INTENT_ANALYSIS_INSTRUCTION =
             PromptRegistry.getInstance().getTemplate(APP_KEY_INTENT_ANALYSIS);
+    static final String QUERY_CLARIFICATION_INSTRUCTION =
+            PromptRegistry.getInstance().getTemplate(APP_KEY_QUERY_CLARIFICATION);
     private static final String REWRITE_MULTI_TURN_INSTRUCTION =
             PromptRegistry.getInstance().getTemplate(APP_KEY_MULTI_TURN);
 
@@ -109,6 +117,11 @@ public class NL2SQLParser implements ChatQueryParser {
                 ChatApp.builder().prompt(INTENT_ANALYSIS_INSTRUCTION).name("意图与需求分析")
                         .appModule(AppModule.CHAT)
                         .description("前置识别非数据查询、提取原子需求并按需求判定数据集覆盖")
+                        .enable(false).build());
+        ChatAppManager.register(APP_KEY_QUERY_CLARIFICATION,
+                ChatApp.builder().prompt(QUERY_CLARIFICATION_INSTRUCTION).name("歧义澄清追问")
+                        .appModule(AppModule.CHAT)
+                        .description("在生成 SQL 前基于召回的 Schema 检测语义歧义并发起结构化追问")
                         .enable(false).build());
         ChatAppManager.register(APP_KEY_QUERY_PLANNER,
                 ChatApp.builder().name("意图与问题规划").appModule(AppModule.CHAT)
@@ -279,7 +292,8 @@ public class NL2SQLParser implements ChatQueryParser {
               return;
           }
       }
-      QueryPlan plan = new QueryPlanner(this::tryIntentAnalysis, this::tryDecompose)
+      QueryPlan plan = new QueryPlanner(this::prepareClarificationFollowUp,
+              this::tryIntentAnalysis, this::tryClarification, this::tryDecompose)
               .plan(parseContext);
       keyPipelineLog.info("[QUERY_PLANNER] type={}, detectedBizStatus={}, intercepted={}, "
                       + "subQuestionCount={}, costMs={}", plan.getType(),
@@ -521,6 +535,7 @@ public class NL2SQLParser implements ChatQueryParser {
             next.setBizStatus(previous.getBizStatus());
             next.setAgentIntro(previous.getAgentIntro());
             next.setDataScopeIntro(previous.getDataScopeIntro());
+            next.setClarification(previous.getClarification());
             next.setRequirementCoverages(previous.getRequirementCoverages());
         }
         return next;
@@ -586,6 +601,14 @@ public class NL2SQLParser implements ChatQueryParser {
 
     private boolean tryDecompose(ParseContext parseContext) {
         return QueryPlanner.executeDecomposition(this, parseContext);
+    }
+
+    void prepareClarificationFollowUp(ParseContext parseContext) {
+        QueryPlanner.prepareClarificationFollowUp(this, parseContext);
+    }
+
+    boolean tryClarification(ParseContext parseContext) {
+        return QueryPlanner.executeClarification(this, parseContext);
     }
 
     /**
@@ -1434,6 +1457,30 @@ public class NL2SQLParser implements ChatQueryParser {
                 Math.min(multiNum, contextualParseInfoList.size()));
         Collections.reverse(contextualList);
         return contextualList;
+    }
+
+    List<QueryResp> getRecentChatQueries(Integer chatId, Long excludeQueryId, int limit) {
+        if (chatId == null || limit <= 0) {
+            return Collections.emptyList();
+        }
+        ChatManageService chatManageService;
+        try {
+            chatManageService = ContextUtils.getBean(ChatManageService.class);
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+        if (chatManageService == null) {
+            return Collections.emptyList();
+        }
+        List<QueryResp> queries = chatManageService.getChatQueries(chatId);
+        if (CollectionUtils.isEmpty(queries)) {
+            return Collections.emptyList();
+        }
+        return queries.stream()
+                .filter(Objects::nonNull)
+                .filter(q -> excludeQueryId == null || !Objects.equals(excludeQueryId, q.getQuestionId()))
+                .limit(limit)
+                .collect(Collectors.toList());
     }
 
     private void addDynamicExemplars(ParseContext parseContext, QueryNLReq queryNLReq) {

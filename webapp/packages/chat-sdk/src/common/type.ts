@@ -166,6 +166,7 @@ export type MsgDataType = {
   bizStatus?: string;
   agentIntro?: string;
   dataScopeIntro?: string;
+  clarification?: ClarificationInfoType;
   requirementCoverages?: RequirementCoverageType[];
 };
 
@@ -182,6 +183,20 @@ export enum BizStatusEnum {
   PARTIAL = 'PARTIAL',
   NEED_CLARIFICATION = 'NEED_CLARIFICATION',
 }
+
+export type ClarificationOptionType = {
+  label: string;
+  value: string;
+  description?: string;
+};
+
+export type ClarificationInfoType = {
+  ambiguityType?: string;
+  question: string;
+  options: ClarificationOptionType[];
+  reason?: string;
+  originalQuestion?: string;
+};
 
 export type RequirementCoverageType = {
   requirementId: number;
@@ -207,6 +222,7 @@ export type ParseDataType = {
   bizStatus?: string;
   agentIntro?: string;
   dataScopeIntro?: string;
+  clarification?: ClarificationInfoType;
   requirementCoverages?: RequirementCoverageType[];
 };
 
