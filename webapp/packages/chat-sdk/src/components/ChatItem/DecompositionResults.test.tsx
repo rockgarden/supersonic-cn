@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { BizStatusEnum, MsgDataType, SubQuestionGroupType } from '../../common/type';
 import * as service from '../../service';
@@ -207,5 +207,50 @@ describe('DecompositionResults', () => {
     expect(await screen.findByText('请问「上个月」是按自然月还是财务月统计？')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /自然月/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /财务月/ })).toBeInTheDocument();
+  });
+
+  it('executes first parse candidate instead of stalling when enableFeedback is disabled', async () => {
+    jest.spyOn(service, 'chatParse').mockResolvedValue({
+      code: 200,
+      data: {
+        queryId: 303,
+        state: 'COMPLETED',
+        selectedParses: [
+          { id: 1, queryMode: 'LLM_S2SQL', properties: {} },
+          { id: 2, queryMode: 'LLM_S2SQL', properties: {} },
+        ],
+      },
+    } as never);
+    const executeSpy = jest.spyOn(service, 'chatExecute').mockResolvedValue({
+      code: 200,
+      data: {
+        queryId: 303,
+        queryState: 'SUCCESS',
+        queryMode: 'LLM_S2SQL',
+        queryColumns: [{ name: '访问次数', nameEn: 'visits' }],
+        queryResults: [{ visits: 42 }],
+      },
+    } as never);
+
+    render(
+      <ChatItem
+        msg="查访问次数"
+        conversationId={1}
+        agentId={1}
+        currentAgent={{ id: 1, enableFeedback: 0 } as any}
+        isSimpleMode
+      />
+    );
+
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(executeSpy).toHaveBeenCalledWith(
+      '查访问次数',
+      1,
+      expect.objectContaining({ id: 1, queryId: 303 }),
+      1,
+      true
+    );
   });
 });

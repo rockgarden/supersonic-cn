@@ -280,7 +280,7 @@ const AgentForm: React.FC<Props> = ({
       const initData = {
         ...editAgent,
         enableSearch: editAgent.enableSearch !== 0,
-        enableFeedback: editAgent.enableFeedback !== 0,
+        enableFeedback: editAgent.enableFeedback === 1,
         toolConfig: { ...defaultAgentConfig, ...config },
         visualConfig: {
           ...(editAgent.visualConfig || {}),
@@ -440,7 +440,8 @@ const AgentForm: React.FC<Props> = ({
         },
         examples: examples.map((example) => example.question),
         enableSearch: values.enableSearch ? 1 : 0,
-        enableFeedback: values.enableFeedback ? 1 : 0,
+        // 兼容旧版字段：界面已下线该旧开关，新建默认关闭，已有助理保持原值不变
+        enableFeedback: editAgent?.enableFeedback === 1 ? 1 : 0,
         chatAppConfig: Object.keys(defaultChatAppConfig).reduce((mergeConfig, key) => {
           return {
             ...mergeConfig,
@@ -734,9 +735,6 @@ const AgentForm: React.FC<Props> = ({
               <Input placeholder="请输入助理名称" />
             </FormItem>
             <FormItem name="enableSearch" label="开启输入联想" valuePropName="checked" htmlFor="">
-              <Switch />
-            </FormItem>
-            <FormItem name="enableFeedback" label="开启用户确认" valuePropName="checked" htmlFor="">
               <Switch />
             </FormItem>
             <FormItem

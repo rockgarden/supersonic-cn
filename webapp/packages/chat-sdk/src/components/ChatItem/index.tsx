@@ -421,21 +421,22 @@ const ChatItem: React.FC<Props> = ({
       ...item,
       queryId,
     }));
-    if (parseInfos.length > 1) {
+    const needsFeedbackConfirm = currentAgent?.enableFeedback === 1 && parseInfos.length > 1;
+    if (needsFeedbackConfirm) {
       setPreParseInfoOptions(parseInfos);
       setShowExpandParseTip(true);
       setPreParseMode(true);
     }
     setParseInfoOptions(parseInfos || []);
     const parseInfoValue = parseInfos[0];
-    if (!(currentAgent?.enableFeedback === 1 && parseInfos.length > 1)) {
+    if (!needsFeedbackConfirm) {
       setParseInfo(parseInfoValue);
     }
     setParseTimeCost(parseTimeCost);
     setEntityInfo(parseInfoValue.entityInfo || {});
     updateDimensionFitlers(parseInfoValue?.dimensionFilters || []);
     setDateInfo(parseInfoValue?.dateInfo);
-    if (parseInfos.length === 1) {
+    if (!needsFeedbackConfirm) {
       onExecute(parseInfoValue, parseInfos);
     }
   };
