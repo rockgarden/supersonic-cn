@@ -1,13 +1,14 @@
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
-import { message, Button, Space, Popconfirm } from 'antd';
+import { message, Button, Space, Popconfirm, Drawer } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
+import { useModel } from '@umijs/max';
 import DatabaseSettingModal from './DatabaseSettingModal';
-import { ISemantic } from '../../data';
+import DataSource from '../../Datasource';
+import { ISemantic, IDataSource } from '../../data';
 import { getDatabaseList, deleteDatabase } from '../../service';
 
 import moment from 'moment';
-import styles from '../style.less';
 
 type Props = {};
 
@@ -15,8 +16,13 @@ const DatabaseTable: React.FC<Props> = ({}) => {
   const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);
   const [databaseItem, setDatabaseItem] = useState<ISemantic.IDatabaseItem>();
   const [dataBaseList, setDataBaseList] = useState<any[]>([]);
+  const [sqlEditOpen, setSqlEditOpen] = useState<boolean>(false);
+  const [sqlEditorSql, setSqlEditorSql] = useState<string>('');
+  const [sqlEditorParams, setSqlEditorParams] = useState<IDataSource.ISqlParamsItem[]>([]);
 
   const actionRef = useRef<ActionType>();
+  const databaseModel = useModel('SemanticModel.databaseData');
+  const { MrefreshDatabaseList } = databaseModel;
 
   const queryDatabaseList = async () => {
     const { code, data, msg } = await getDatabaseList();
@@ -29,6 +35,7 @@ const DatabaseTable: React.FC<Props> = ({}) => {
 
   useEffect(() => {
     queryDatabaseList();
+    MrefreshDatabaseList();
   }, []);
 
   const columns: ProColumns[] = [
@@ -133,6 +140,17 @@ const DatabaseTable: React.FC<Props> = ({}) => {
         options={{ reload: false, density: false, fullScreen: false }}
         toolBarRender={() => [
           <Button
+            key="sqlEdit"
+            onClick={() => {
+              setDatabaseItem(undefined);
+              setSqlEditorSql('');
+              setSqlEditorParams([]);
+              setSqlEditOpen(true);
+            }}
+          >
+            SQL编辑
+          </Button>,
+          <Button
             key="create"
             type="primary"
             onClick={() => {
@@ -157,6 +175,31 @@ const DatabaseTable: React.FC<Props> = ({}) => {
           }}
         />
       )}
+      <Drawer
+        width="100%"
+        title="SQL编辑"
+        open={sqlEditOpen}
+        onClose={() => {
+          setSqlEditOpen(false);
+        }}
+        footer={null}
+      >
+        <DataSource
+          initialValues={{
+            databaseId: databaseItem?.id,
+            modelDetail: {
+              sqlQuery: sqlEditorSql,
+              sqlVariables: sqlEditorParams,
+            },
+          }}
+          onSubmitSuccess={(dataSourceInfo) => {
+            const { sql, sqlParams } = dataSourceInfo;
+            setSqlEditorSql(sql);
+            setSqlEditorParams(sqlParams);
+            setSqlEditOpen(false);
+          }}
+        />
+      </Drawer>
     </div>
   );
 };

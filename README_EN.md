@@ -77,7 +77,11 @@ cd supersonic-standalone-<version>
 以headless/chat,chat/server为例，修改后端代码后，在项目根目录 `/Volumes/mini/git/supersonic-en` 执行以下命令即可：
 
 ```bash
-mvn -o -pl headless/chat,chat/server install -DskipTests -Dspotless.skip=true
+mvn -o -pl headless/core,headless/server install -DskipTests -Dspotless.skip=true
+```
+
+```powershell
+mvn -o -pl headless/core,headless/server install "-DskipTests -Dspotless.skip=true"
 ```
 
 _(如果需要连同 `launchers/standalone` 一起完整重编译，可跑：`mvn -o -pl headless/chat,chat/server,launchers/standalone -am install -DskipTests -Dspotless.skip=true`)_
