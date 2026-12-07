@@ -3,6 +3,7 @@ package com.tencent.supersonic.auth.authentication.service;
 import com.tencent.supersonic.auth.api.authentication.pojo.Organization;
 import com.tencent.supersonic.auth.api.authentication.pojo.UserToken;
 import com.tencent.supersonic.auth.api.authentication.request.UserReq;
+import com.tencent.supersonic.auth.api.authentication.request.UserUpdateReq;
 import com.tencent.supersonic.auth.api.authentication.service.UserService;
 import com.tencent.supersonic.auth.api.authentication.utils.UserHolder;
 import com.tencent.supersonic.auth.authentication.utils.ComponentFactory;
@@ -46,8 +47,8 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public List<User> getUserList() {
-        return ComponentFactory.getUserAdaptor().getUserList();
+    public List<User> getUserList(String name) {
+        return ComponentFactory.getUserAdaptor().getUserList(name);
     }
 
     @Override
@@ -73,6 +74,11 @@ public class UserServiceImpl implements UserService {
     @Override
     public void deleteUser(long userId) {
         ComponentFactory.getUserAdaptor().deleteUser(userId);
+    }
+
+    @Override
+    public void updateUser(UserUpdateReq userUpdateReq) {
+        ComponentFactory.getUserAdaptor().updateUser(userUpdateReq);
     }
 
     @Override

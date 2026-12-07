@@ -7,6 +7,7 @@ import com.tencent.supersonic.auth.api.authentication.pojo.Organization;
 import com.tencent.supersonic.auth.api.authentication.pojo.UserToken;
 import com.tencent.supersonic.auth.api.authentication.pojo.UserWithPassword;
 import com.tencent.supersonic.auth.api.authentication.request.UserReq;
+import com.tencent.supersonic.auth.api.authentication.request.UserUpdateReq;
 import com.tencent.supersonic.auth.authentication.persistence.dataobject.UserDO;
 import com.tencent.supersonic.auth.authentication.persistence.dataobject.UserTokenDO;
 import com.tencent.supersonic.auth.authentication.persistence.repository.UserRepository;
@@ -16,6 +17,7 @@ import com.tencent.supersonic.common.util.AESEncryptionUtil;
 import com.tencent.supersonic.common.util.ContextUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
 
 import java.sql.Timestamp;
@@ -33,7 +35,7 @@ public class DefaultUserAdaptor implements UserAdaptor {
 
     private List<UserDO> getUserDOList() {
         UserRepository userRepository = ContextUtils.getBean(UserRepository.class);
-        return userRepository.getUserList();
+        return userRepository.getUserList(null);
     }
 
     private UserDO getUser(String name) {
@@ -47,8 +49,9 @@ public class DefaultUserAdaptor implements UserAdaptor {
     }
 
     @Override
-    public List<User> getUserList() {
-        List<UserDO> userDOS = getUserDOList();
+    public List<User> getUserList(String name) {
+        UserRepository userRepository = ContextUtils.getBean(UserRepository.class);
+        List<UserDO> userDOS = userRepository.getUserList(name);
         return userDOS.stream().map(this::convert).collect(Collectors.toList());
     }
 
@@ -96,6 +99,32 @@ public class DefaultUserAdaptor implements UserAdaptor {
     public void deleteUser(long userId) {
         UserRepository userRepository = ContextUtils.getBean(UserRepository.class);
         userRepository.deleteUser(userId);
+    }
+
+    @Override
+    public void updateUser(UserUpdateReq userUpdateReq) {
+        UserRepository userRepository = ContextUtils.getBean(UserRepository.class);
+        Long userId = userUpdateReq.getId();
+        if (userId == null) {
+            throw new RuntimeException("user id can not be null");
+        }
+        UserDO userDO = userRepository.getUserById(userId);
+        if (userDO == null) {
+            throw new RuntimeException("user not exist");
+        }
+        if (StringUtils.isNotBlank(userUpdateReq.getName())) {
+            userDO.setName(userUpdateReq.getName());
+        }
+        if (StringUtils.isNotBlank(userUpdateReq.getDisplayName())) {
+            userDO.setDisplayName(userUpdateReq.getDisplayName());
+        }
+        if (StringUtils.isNotBlank(userUpdateReq.getEmail())) {
+            userDO.setEmail(userUpdateReq.getEmail());
+        }
+        if (userUpdateReq.getIsAdmin() != null) {
+            userDO.setIsAdmin(userUpdateReq.getIsAdmin());
+        }
+        userRepository.updateUser(userDO);
     }
 
     @Override

@@ -7,6 +7,7 @@ import com.tencent.supersonic.auth.authentication.persistence.dataobject.UserTok
 import com.tencent.supersonic.auth.authentication.persistence.mapper.UserDOMapper;
 import com.tencent.supersonic.auth.authentication.persistence.mapper.UserTokenDOMapper;
 import com.tencent.supersonic.auth.authentication.persistence.repository.UserRepository;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -25,8 +26,16 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public List<UserDO> getUserList() {
-        return userDOMapper.selectByExample(new UserDOExample());
+    public List<UserDO> getUserList(String name) {
+        UserDOExample userDOExample = new UserDOExample();
+        if (StringUtils.isNotBlank(name)) {
+            String keyword = name.trim();
+            userDOExample.createCriteria().andNameLike("%" + keyword + "%");
+            UserDOExample.Criteria displayNameCriteria = new UserDOExample().createCriteria();
+            displayNameCriteria.andDisplayNameLike("%" + keyword + "%");
+            userDOExample.or(displayNameCriteria);
+        }
+        return userDOMapper.selectByExample(userDOExample);
     }
 
     @Override
@@ -46,6 +55,11 @@ public class UserRepositoryImpl implements UserRepository {
         List<UserDO> userDOS = userDOMapper.selectByExample(userDOExample);
         Optional<UserDO> userDOOptional = userDOS.stream().findFirst();
         return userDOOptional.orElse(null);
+    }
+
+    @Override
+    public UserDO getUserById(Long userId) {
+        return userDOMapper.selectById(userId);
     }
 
     @Override

@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { LogoutOutlined, KeyOutlined, UnlockOutlined } from '@ant-design/icons';
+import { LogoutOutlined, KeyOutlined, UnlockOutlined, UserOutlined } from '@ant-design/icons';
 import { useModel } from '@umijs/max';
 import HeaderDropdown from '../HeaderDropdown';
 import styles from './index.less';
@@ -7,6 +7,7 @@ import TMEAvatar from '../TMEAvatar';
 import { AUTH_TOKEN_KEY } from '@/common/constants';
 import ChangePasswordModal, { IRef as IRefChangePasswordModal } from './ChangePasswordModal';
 import AccessTokensModal, { IRef as IAccessTokensModalRef } from './AccessTokensModal';
+import UserManagementModal, { IRef as IRefUserManagement } from '@/pages/System/UserManagement';
 import { history } from '@umijs/max';
 
 export type GlobalHeaderRightProps = {
@@ -31,6 +32,7 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
   const { currentUser = {} } = initialState as any;
   const changePasswordModalRef = useRef<IRefChangePasswordModal>(null);
   const accessTokensModalRef = useRef<IAccessTokensModalRef>(null);
+  const userManagementModalRef = useRef<IRefUserManagement>(null);
 
   const handleAccessToken = () => {
     accessTokensModalRef.current?.open();
@@ -40,7 +42,28 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
     changePasswordModalRef.current?.open();
   };
 
+  const handleUserManagement = () => {
+    userManagementModalRef.current?.open();
+  };
+
+  // 仅管理员可见（后端 User.isSuperAdmin 序列化为 superAdmin）
+  const isAdmin = !!currentUser?.superAdmin;
+
   const items = [
+    ...(isAdmin
+      ? [
+          {
+            label: (
+              <>
+                <UserOutlined />
+                用户管理
+              </>
+            ),
+            key: 'userManagement',
+            onClick: handleUserManagement,
+          },
+        ]
+      : []),
     {
       label: (
         <>
@@ -95,6 +118,7 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
       </HeaderDropdown>
       <ChangePasswordModal ref={changePasswordModalRef} />
       <AccessTokensModal ref={accessTokensModalRef} />
+      <UserManagementModal ref={userManagementModalRef} />
     </>
   );
 };

@@ -4,6 +4,7 @@ import com.tencent.supersonic.auth.api.authentication.pojo.Organization;
 import com.tencent.supersonic.auth.api.authentication.pojo.UserToken;
 import com.tencent.supersonic.auth.api.authentication.request.UserReq;
 import com.tencent.supersonic.auth.api.authentication.request.UserTokenReq;
+import com.tencent.supersonic.auth.api.authentication.request.UserUpdateReq;
 import com.tencent.supersonic.auth.api.authentication.service.UserService;
 import com.tencent.supersonic.common.pojo.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,8 +38,8 @@ public class UserController {
     }
 
     @GetMapping("/getUserList")
-    public List<User> getUserList() {
-        return userService.getUserList();
+    public List<User> getUserList(@RequestParam(value = "name", required = false) String name) {
+        return userService.getUserList(name);
     }
 
     @GetMapping("/getOrganizationTree")
@@ -69,6 +70,11 @@ public class UserController {
             throw new IllegalAccessException("only admin can delete user");
         }
         userService.deleteUser(userId);
+    }
+
+    @PostMapping("/updateUser")
+    public void updateUser(@RequestBody UserUpdateReq userUpdateReq) {
+        userService.updateUser(userUpdateReq);
     }
 
     @PostMapping("/login")

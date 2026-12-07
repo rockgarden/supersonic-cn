@@ -7,13 +7,15 @@ import java.util.List;
 
 public interface UserRepository {
 
-    List<UserDO> getUserList();
+    List<UserDO> getUserList(String name);
 
     void addUser(UserDO userDO);
 
     List<UserTokenDO> getUserTokenListByName(String userName);
 
     UserDO getUser(String name);
+
+    UserDO getUserById(Long userId);
 
     void updateUser(UserDO userDO);
 

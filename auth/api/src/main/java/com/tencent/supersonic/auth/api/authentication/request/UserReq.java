@@ -7,6 +7,8 @@ import lombok.Data;
 @Data
 public class UserReq {
 
+    private Long id;
+
     @NotBlank(message = "name can not be null")
     private String name;
 
@@ -15,6 +17,12 @@ public class UserReq {
 
     @NotBlank(message = "password can not be null")
     private String newPassword;
+
+    private String displayName;
+
+    private String email;
+
+    private Integer isAdmin;
 
     private String role;
 }

@@ -4,6 +4,7 @@ package com.tencent.supersonic.auth.api.authentication.adaptor;
 import com.tencent.supersonic.auth.api.authentication.pojo.Organization;
 import com.tencent.supersonic.auth.api.authentication.pojo.UserToken;
 import com.tencent.supersonic.auth.api.authentication.request.UserReq;
+import com.tencent.supersonic.auth.api.authentication.request.UserUpdateReq;
 import com.tencent.supersonic.common.pojo.User;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -15,13 +16,15 @@ public interface UserAdaptor {
 
     List<String> getUserNames();
 
-    List<User> getUserList();
+    List<User> getUserList(String name);
 
     List<Organization> getOrganizationTree();
 
     void register(UserReq userReq);
 
     void deleteUser(long userId);
+
+    void updateUser(UserUpdateReq userUpdateReq);
 
     String login(UserReq userReq, HttpServletRequest request);
 
