@@ -8,7 +8,10 @@ import com.tencent.supersonic.common.pojo.ChatModelConfig;
 import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
 import com.tencent.supersonic.common.pojo.enums.AppModule;
 import com.tencent.supersonic.common.prompt.PromptRegistry;
+import com.tencent.supersonic.common.trace.PipelineTrace;
+import com.tencent.supersonic.common.trace.TraceNode;
 import com.tencent.supersonic.common.util.ChatAppManager;
+import com.tencent.supersonic.common.util.KeyPipelineLogUtils;
 import com.tencent.supersonic.headless.chat.parser.ParserConfig;
 import com.tencent.supersonic.headless.chat.query.llm.s2sql.LLMReq;
 import com.tencent.supersonic.headless.chat.query.llm.s2sql.LLMResp;
@@ -20,6 +23,9 @@ import dev.langchain4j.service.AiServices;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +43,7 @@ import java.util.regex.Pattern;
 public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
 
     public static final String UNIT_COMPLETION_APP_KEY = "UNIT_COMPLETION_PARSER";
+    private static final Logger keyPipelineLog = LoggerFactory.getLogger("keyPipeline");
     private static final String NO_UNIT_SENTINEL = "__NO_UNIT__";
     private static final Pattern CJK_PATTERN = Pattern.compile("[\\u4e00-\\u9fff]");
 
@@ -87,11 +94,22 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
     }
 
     public List<Map<String, Object>> completeFieldUnits(List<Map<String, Object>> fields) {
+        ChatApp fallbackApp = ChatAppManager.getApp(UNIT_COMPLETION_APP_KEY).orElse(null);
+        return completeFieldUnitsInternal(fields, fallbackApp, false);
+    }
+
+    public List<Map<String, Object>> completeFieldUnits(List<Map<String, Object>> fields,
+            ChatApp agentChatApp) {
+        return completeFieldUnitsInternal(fields, agentChatApp, true);
+    }
+
+    private List<Map<String, Object>> completeFieldUnitsInternal(List<Map<String, Object>> fields,
+            ChatApp chatApp, boolean strictAgentConfig) {
         if (fields == null || fields.isEmpty()) {
             return fields;
         }
 
-        // 先过滤出真正缺失单位的 NUMBER 列，优先命中本地缓存，避免纯维度列或重复查询调用 LLM
+        // 先过滤出真正缺失单位的 NUMBER 列，优先命中本地缓存与 0ms 确定性规则，避免纯维度列或重复查询调用 LLM
         List<Integer> uncachedIndexes = new ArrayList<>();
         List<Map<String, Object>> uncachedFields = new ArrayList<>();
         for (int i = 0; i < fields.size(); i++) {
@@ -120,26 +138,49 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
             return fields;
         }
 
+        if (chatApp == null) {
+            log.debug("Unit completion skipped: app configuration not found");
+            if (strictAgentConfig) {
+                PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                PipelineTrace.summary("未配置单位补全场景，跳过 LLM 补全");
+            }
+            return fields;
+        }
+        if (!chatApp.isEnable()) {
+            log.debug("Unit completion skipped: app is disabled");
+            if (strictAgentConfig) {
+                PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+                PipelineTrace.summary("单位补全未启用，跳过 LLM 补全");
+            }
+            return fields;
+        }
+
+        ChatModelConfig sourceConfig = chatApp.getChatModelConfig();
+        if (strictAgentConfig && !hasValidModelConfig(sourceConfig)) {
+            log.warn("Unit completion skipped: enabled app has incomplete model configuration "
+                    + "(refusing fallback to demo model)");
+            PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
+            PipelineTrace.summary("未配置有效模型，跳过 LLM 单位补全");
+            return fields;
+        }
+
+        ChatModelConfig effectiveConfig = null;
+        if (sourceConfig != null) {
+            effectiveConfig = new ChatModelConfig();
+            BeanUtils.copyProperties(sourceConfig, effectiveConfig);
+            if (parserConfig != null
+                    && !StringUtils.isBlank(parserConfig.getParameterValue(
+                            ParserConfig.PARSER_FORMAT_JSON_TYPE))) {
+                effectiveConfig.setJsonFormat(true);
+                effectiveConfig.setJsonFormatType(parserConfig.getParameterValue(
+                        ParserConfig.PARSER_FORMAT_JSON_TYPE));
+            }
+        }
+
         // 构建需要处理的字段JSON字符串（仅发送待补全的未命中缓存列）
         String schemaJson = buildSchemaJson(uncachedFields);
 
-        // 获取聊天应用配置
-        Optional<ChatApp> chatAppOptional = ChatAppManager.getApp(UNIT_COMPLETION_APP_KEY);
-
-        if (!chatAppOptional.isPresent()) {
-            log.warn("Unit completion app not found");
-            return fields; // 返回原始字段列表
-        }
-        ChatApp chatApp = chatAppOptional.get();
-
-        ChatModelConfig chatModelConfig = chatApp.getChatModelConfig();
-        if (chatModelConfig != null && parserConfig != null
-                && !StringUtils.isBlank(parserConfig.getParameterValue(ParserConfig.PARSER_FORMAT_JSON_TYPE))) {
-            chatModelConfig.setJsonFormat(true);
-            chatModelConfig.setJsonFormatType(parserConfig.getParameterValue(ParserConfig.PARSER_FORMAT_JSON_TYPE));
-        }
-
-        ChatLanguageModel chatLanguageModel = getChatLanguageModel(chatModelConfig);
+        ChatLanguageModel chatLanguageModel = getChatLanguageModel(effectiveConfig);
 
         // 使用简单的字符串提取器
         interface SimpleExtractor {
@@ -160,7 +201,10 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
 
         // 调用LLM进行单位补全
         try {
+            long startTime = System.currentTimeMillis();
             String resultStr = extractor.completeUnits(prompt.toUserMessage().singleText());
+            KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "UnitCompletion",
+                    schemaJson, prompt.text(), resultStr, startTime);
             log.info("Unit completion result string: {}", resultStr);
 
             if (resultStr != null && !resultStr.isEmpty()) {
@@ -189,6 +233,13 @@ public class UnitCompletionSqlGenStrategy extends SqlGenStrategy {
             log.error("Error during unit completion: ", e);
             return fields; // 发生错误时返回原始字段列表
         }
+    }
+
+    private static boolean hasValidModelConfig(ChatModelConfig modelConfig) {
+        return modelConfig != null
+                && StringUtils.isNotBlank(modelConfig.getProvider())
+                && StringUtils.isNotBlank(modelConfig.getBaseUrl())
+                && StringUtils.isNotBlank(modelConfig.getModelName());
     }
 
     static boolean needsUnitCompletion(Map<String, Object> field) {

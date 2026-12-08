@@ -100,8 +100,8 @@ public class ParserConfig extends ParameterConfig {
     public static final Parameter PARSER_CANDIDATE_STRATEGY = new Parameter(
             "s2.parser.candidate.strategy", CANDIDATE_STRATEGY_LAZY_FALLBACK,
             "多候选SQL修正与翻译策略",
-            "LAZY_FALLBACK: 优先修正并翻译自洽胜出的Top-1，翻译失败时按权重顺序自动回退至备选候选并晋升；"
-                    + "ALL_PARALLEL: 对最多Top-3候选并发执行语义修正、翻译与物理修正，供前端切换备选方案或全量评测。",
+            "LAZY_FALLBACK(惰性回退模式): 优先修正并翻译自洽胜出的Top-1，翻译失败时按权重顺序自动回退至备选候选并晋升；"
+                    + "ALL_PARALLEL(全并行模式): 对最多Top-3候选并发执行语义修正、翻译与物理修正，供前端切换备选方案或全量评测。",
             "list", "语义解析配置",
             Lists.newArrayList(CANDIDATE_STRATEGY_LAZY_FALLBACK, CANDIDATE_STRATEGY_ALL_PARALLEL));
 

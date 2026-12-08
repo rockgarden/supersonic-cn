@@ -43,20 +43,33 @@ public class SqlExecutor implements ChatQueryExecutor {
 
             if (queryResult.getQueryState().equals(QueryState.SUCCESS)
                     && queryResult.getQueryMode().equals(LLMSqlQuery.QUERY_MODE)) {
-                Text2SQLExemplar exemplar =
-                        JsonUtil.toObject(
-                                JsonUtil.toString(executeContext.getParseInfo().getProperties()
-                                        .get(Text2SQLExemplar.PROPERTY_KEY)),
-                                Text2SQLExemplar.class);
-
-                MemoryService memoryService = ContextUtils.getBean(MemoryService.class);
-                memoryService.createMemory(ChatMemory.builder().queryId(queryResult.getQueryId())
-                        .agentId(executeContext.getAgent().getId()).status(MemoryStatus.PENDING)
-                        .question(exemplar.getQuestion()).sideInfo(exemplar.getSideInfo())
-                        .dbSchema(exemplar.getDbSchema()).s2sql(exemplar.getSql())
-                        .createdBy(executeContext.getRequest().getUser().getName())
-                        .updatedBy(executeContext.getRequest().getUser().getName())
-                        .createdAt(new Date()).build());
+                Object rawExemplar = executeContext.getParseInfo().getProperties() == null
+                        ? null
+                        : executeContext.getParseInfo().getProperties()
+                                .get(Text2SQLExemplar.PROPERTY_KEY);
+                Text2SQLExemplar exemplar = rawExemplar == null
+                        ? null
+                        : JsonUtil.toObject(JsonUtil.toString(rawExemplar), Text2SQLExemplar.class);
+                if (exemplar != null && executeContext.getAgent() != null
+                        && executeContext.getAgent().getId() != null) {
+                    String effectiveS2Sql = executeContext.getParseInfo().getSqlInfo() != null
+                            && StringUtils.isNotBlank(
+                                    executeContext.getParseInfo().getSqlInfo().getCorrectedS2SQL())
+                            ? executeContext.getParseInfo().getSqlInfo().getCorrectedS2SQL()
+                            : exemplar.getSql();
+                    String userName = executeContext.getRequest() != null
+                            && executeContext.getRequest().getUser() != null
+                            ? executeContext.getRequest().getUser().getName()
+                            : null;
+                    MemoryService memoryService = ContextUtils.getBean(MemoryService.class);
+                    memoryService.createMemory(ChatMemory.builder().queryId(queryResult.getQueryId())
+                            .agentId(executeContext.getAgent().getId()).status(MemoryStatus.PENDING)
+                            .question(exemplar.getQuestion()).sideInfo(exemplar.getSideInfo())
+                            .dbSchema(exemplar.getDbSchema()).s2sql(effectiveS2Sql)
+                            .createdBy(userName)
+                            .updatedBy(userName)
+                            .createdAt(new Date()).build());
+                }
             }
         }
 

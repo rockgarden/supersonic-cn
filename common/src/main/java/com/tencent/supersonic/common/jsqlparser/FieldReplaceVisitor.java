@@ -15,10 +15,18 @@ import java.util.Map;
 public class FieldReplaceVisitor extends ExpressionVisitorAdapter {
 
     private Map<String, String> fieldNameMap;
+    private Map<String, String> functionFieldNameMap;
     private ThreadLocal<Boolean> exactReplace = ThreadLocal.withInitial(() -> false);
 
     public FieldReplaceVisitor(Map<String, String> fieldNameMap, boolean exactReplace) {
+        this(fieldNameMap, fieldNameMap, exactReplace);
+    }
+
+    public FieldReplaceVisitor(Map<String, String> fieldNameMap,
+            Map<String, String> functionFieldNameMap, boolean exactReplace) {
         this.fieldNameMap = fieldNameMap;
+        this.functionFieldNameMap = functionFieldNameMap != null
+                ? functionFieldNameMap : fieldNameMap;
         this.exactReplace.set(exactReplace);
     }
 
@@ -30,10 +38,13 @@ public class FieldReplaceVisitor extends ExpressionVisitorAdapter {
     @Override
     public void visit(Function function) {
         boolean originalExactReplace = exactReplace.get();
+        Map<String, String> originalFieldNameMap = fieldNameMap;
         exactReplace.set(true);
+        fieldNameMap = functionFieldNameMap;
         try {
             super.visit(function);
         } finally {
+            fieldNameMap = originalFieldNameMap;
             exactReplace.set(originalExactReplace);
         }
     }

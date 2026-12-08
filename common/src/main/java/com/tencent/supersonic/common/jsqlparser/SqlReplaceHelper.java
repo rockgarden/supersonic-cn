@@ -252,7 +252,8 @@ public class SqlReplaceHelper {
                     List<OrderByElement> orderBy = ((SetOperationList) plainSelect).getOrderByElements();
                     if (!CollectionUtils.isEmpty(orderBy)) {
                         for (OrderByElement element : orderBy) {
-                            element.accept(new OrderByReplaceVisitor(fieldNameMap, exactReplace));
+                            element.accept(new OrderByReplaceVisitor(fieldNameMap,
+                                    selectFieldNameMap, exactReplace));
                         }
                     }
                 } else {
@@ -314,7 +315,8 @@ public class SqlReplaceHelper {
         List<OrderByElement> orderByElements = plainSelect.getOrderByElements();
         if (!CollectionUtils.isEmpty(orderByElements)) {
             for (OrderByElement orderByElement : orderByElements) {
-                orderByElement.accept(new OrderByReplaceVisitor(fieldNameMap, exactReplace));
+                orderByElement.accept(new OrderByReplaceVisitor(fieldNameMap, selectFieldNameMap,
+                        exactReplace));
             }
         }
         // 4. replace group by fields
@@ -325,7 +327,7 @@ public class SqlReplaceHelper {
         // 5. replace having fields
         Expression having = plainSelect.getHaving();
         if (Objects.nonNull(having)) {
-            having.accept(visitor);
+            having.accept(new FieldReplaceVisitor(fieldNameMap, selectFieldNameMap, exactReplace));
         }
         List<Join> joins = plainSelect.getJoins();
         if (!CollectionUtils.isEmpty(joins)) {
@@ -348,7 +350,8 @@ public class SqlReplaceHelper {
         List<OrderByElement> orderByElements = operationList.getOrderByElements();
         if (!CollectionUtils.isEmpty(orderByElements)) {
             for (OrderByElement orderByElement : orderByElements) {
-                orderByElement.accept(new OrderByReplaceVisitor(fieldNameMap, exactReplace));
+                orderByElement.accept(new OrderByReplaceVisitor(fieldNameMap, selectFieldNameMap,
+                        exactReplace));
             }
         }
         List<Select> selects = operationList.getSelects();
@@ -746,12 +749,17 @@ public class SqlReplaceHelper {
                     SelectItem<?> f = plainSelect.getSelectItem(i);
                     if (Objects.nonNull(f.getAlias()) && f.getExpression() instanceof Function) {
                         Function function = (Function) f.getExpression();
-                        String alias = f.getAlias().getName();
-                        if (function.getParameters().size() == 1
+                        String alias = SqlSelectHelper.normalizeIdentifier(f.getAlias().getName());
+                        if (function.getParameters() != null
+                                && function.getParameters().size() == 1
                                 && function.getParameters().get(0) instanceof Column) {
                             Column column = (Column) function.getParameters().get(0);
-                            if (column.getColumnName().equalsIgnoreCase(alias)) {
-                                selectNames.put(alias, String.valueOf(i + 1));
+                            String colName = SqlSelectHelper.normalizeIdentifier(
+                                    column.getColumnName());
+                            if (StringUtils.isNotBlank(alias)
+                                    && colName.equalsIgnoreCase(alias)) {
+                                selectNames.put(alias.toLowerCase(java.util.Locale.ROOT),
+                                        String.valueOf(i + 1));
                             }
                         }
                     }
@@ -759,12 +767,15 @@ public class SqlReplaceHelper {
                 plainSelect.getOrderByElements().stream().forEach(o -> {
                     if (o.getExpression() instanceof Function) {
                         Function function = (Function) o.getExpression();
-                        if (function.getParameters().size() == 1
+                        if (function.getParameters() != null
+                                && function.getParameters().size() == 1
                                 && function.getParameters().get(0) instanceof Column) {
                             Column column = (Column) function.getParameters().get(0);
-                            if (selectNames.containsKey(column.getColumnName())) {
+                            String colName = SqlSelectHelper.normalizeIdentifier(
+                                    column.getColumnName()).toLowerCase(java.util.Locale.ROOT);
+                            if (selectNames.containsKey(colName)) {
                                 o.setExpression(
-                                        new LongValue(selectNames.get(column.getColumnName())));
+                                        new LongValue(selectNames.get(colName)));
                             }
                         }
                     }
@@ -944,9 +955,14 @@ public class SqlReplaceHelper {
             boolean exactReplace) {
         Function function = expression;
         ExpressionList<?> expressions = function.getParameters();
+        if (expressions == null) {
+            return;
+        }
         for (Expression column : expressions) {
             if (column instanceof Column) {
                 replaceColumn((Column) column, fieldNameMap, exactReplace);
+            } else if (column != null) {
+                column.accept(new FieldReplaceVisitor(fieldNameMap, fieldNameMap, exactReplace));
             }
         }
     }

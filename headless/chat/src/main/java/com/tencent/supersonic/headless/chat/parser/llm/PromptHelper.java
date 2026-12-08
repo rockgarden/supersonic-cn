@@ -7,6 +7,7 @@ import com.tencent.supersonic.common.pojo.enums.DataFormatTypeEnum;
 import com.tencent.supersonic.common.pojo.enums.EngineType;
 import com.tencent.supersonic.common.service.ExemplarService;
 import com.tencent.supersonic.common.util.StringUtil;
+import com.tencent.supersonic.headless.api.pojo.SchemaElement;
 import com.tencent.supersonic.headless.chat.parser.ParserConfig;
 import com.tencent.supersonic.headless.chat.query.llm.s2sql.LLMReq;
 import lombok.extern.slf4j.Slf4j;
@@ -218,7 +219,7 @@ public class PromptHelper {
         String tableStr = llmReq.getSchema().getDataSetName();
 
         List<String> metrics = Lists.newArrayList();
-        llmReq.getSchema().getMetrics().forEach(metric -> {
+        deduplicateSchemaElements(llmReq.getSchema().getMetrics()).forEach(metric -> {
             StringBuilder metricStr = new StringBuilder();
             metricStr.append("<");
             metricStr.append(metric.getName());
@@ -245,7 +246,7 @@ public class PromptHelper {
         });
 
         List<String> dimensions = Lists.newArrayList();
-        llmReq.getSchema().getDimensions().forEach(dimension -> {
+        deduplicateSchemaElements(llmReq.getSchema().getDimensions()).forEach(dimension -> {
             StringBuilder dimensionStr = new StringBuilder();
             dimensionStr.append("<");
             dimensionStr.append(dimension.getName());
@@ -253,7 +254,8 @@ public class PromptHelper {
                 String alias = String.join(";", dimension.getAlias());
                 dimensionStr.append(" ALIAS '").append(alias).append("'");
             }
-            if (Objects.nonNull(dimension.getExtInfo().get(DIMENSION_DATA_TYPE))) {
+            if (dimension.getExtInfo() != null
+                    && Objects.nonNull(dimension.getExtInfo().get(DIMENSION_DATA_TYPE))) {
                 dimensionStr.append(" DATATYPE '")
                         .append(dimension.getExtInfo().get(DIMENSION_DATA_TYPE)).append("'");
             }
@@ -311,6 +313,64 @@ public class PromptHelper {
         return String.format(template, databaseTypeStr, databaseVersionStr, tableStr, tableDescPart,
                 partitionTimeStr, primaryKeyStr, String.join(",", metrics),
                 String.join(",", dimensions), String.join(",", values));
+    }
+
+    private static List<SchemaElement> deduplicateSchemaElements(List<SchemaElement> elements) {
+        if (CollectionUtils.isEmpty(elements)) {
+            return Collections.emptyList();
+        }
+        Map<String, SchemaElement> merged = new LinkedHashMap<>();
+        for (SchemaElement element : elements) {
+            if (element == null || StringUtils.isBlank(element.getName())) {
+                continue;
+            }
+            String key = element.getName() + "::" + StringUtils.defaultString(element.getBizName());
+            SchemaElement existing = merged.get(key);
+            if (existing == null) {
+                Map<String, Object> extCopy = element.getExtInfo() == null
+                        ? new HashMap<>() : new HashMap<>(element.getExtInfo());
+                SchemaElement copy = SchemaElement.builder()
+                        .name(element.getName())
+                        .bizName(element.getBizName())
+                        .alias(CollectionUtils.isEmpty(element.getAlias())
+                                ? null : new ArrayList<>(new LinkedHashSet<>(element.getAlias())))
+                        .dataFormatType(element.getDataFormatType())
+                        .description(element.getDescription())
+                        .defaultAgg(element.getDefaultAgg())
+                        .extInfo(extCopy)
+                        .build();
+                merged.put(key, copy);
+            } else {
+                if (!CollectionUtils.isEmpty(element.getAlias())) {
+                    LinkedHashSet<String> aliases = new LinkedHashSet<>();
+                    if (!CollectionUtils.isEmpty(existing.getAlias())) {
+                        aliases.addAll(existing.getAlias());
+                    }
+                    aliases.addAll(element.getAlias());
+                    existing.setAlias(new ArrayList<>(aliases));
+                }
+                if (StringUtils.isBlank(existing.getDescription())
+                        && StringUtils.isNotBlank(element.getDescription())) {
+                    existing.setDescription(element.getDescription());
+                }
+                if (StringUtils.isBlank(existing.getDataFormatType())
+                        && StringUtils.isNotBlank(element.getDataFormatType())) {
+                    existing.setDataFormatType(element.getDataFormatType());
+                }
+                if (StringUtils.isBlank(existing.getDefaultAgg())
+                        && StringUtils.isNotBlank(element.getDefaultAgg())) {
+                    existing.setDefaultAgg(element.getDefaultAgg());
+                }
+                if (element.getExtInfo() != null && !element.getExtInfo().isEmpty()) {
+                    element.getExtInfo().forEach((k, v) -> {
+                        if (v != null && existing.getExtInfo().get(k) == null) {
+                            existing.getExtInfo().put(k, v);
+                        }
+                    });
+                }
+            }
+        }
+        return new ArrayList<>(merged.values());
     }
 
     private String buildTermStr(LLMReq llmReq) {

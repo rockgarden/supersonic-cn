@@ -1,4 +1,5 @@
 package com.tencent.supersonic.headless.chat.utils;
+import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.headless.chat.parser.llm.UnitCompletionSqlGenStrategy;
 import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,14 @@ public class UnitCompletionHelper {
             return fields; // 如果未初始化，则返回原始字段
         }
         return instance.unitCompletionStrategy.completeFieldUnits(fields);
+    }
+
+    public static List<Map<String, Object>> completeFieldUnits(List<Map<String, Object>> fields,
+            ChatApp agentChatApp) {
+        if (instance == null || instance.unitCompletionStrategy == null) {
+            return fields;
+        }
+        return instance.unitCompletionStrategy.completeFieldUnits(fields, agentChatApp);
     }
 
     /**

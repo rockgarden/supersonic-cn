@@ -92,6 +92,29 @@ class LLMRequestServiceTest {
     }
 
     @Test
+    void deduplicatesRepeatedDimensionsAcrossModelsInBuildSchemaStr() {
+        PromptHelper promptHelper = new PromptHelper();
+        LLMReq llmReq = new LLMReq();
+        LLMReq.LLMSchema schema = new LLMReq.LLMSchema();
+        schema.setDataSetName("企业数据集");
+        schema.setMetrics(Collections.singletonList(
+                SchemaElement.builder().id(1L).name("营收").bizName("revenue").build()));
+        schema.setDimensions(Arrays.asList(
+                SchemaElement.builder().id(10L).name("公司id").bizName("company_id")
+                        .alias(Collections.singletonList("企业id")).build(),
+                SchemaElement.builder().id(11L).name("公司id").bizName("company_id")
+                        .description("公司唯一标识").build(),
+                SchemaElement.builder().id(12L).name("公司名称").bizName("company_name").build()));
+        llmReq.setSchema(schema);
+
+        String schemaStr = promptHelper.buildSchemaStr(llmReq);
+        assertEquals(1, schemaStr.split("<公司id", -1).length - 1);
+        assertTrue(schemaStr.contains("ALIAS '企业id'"));
+        assertTrue(schemaStr.contains("COMMENT '公司唯一标识'"));
+        assertTrue(schemaStr.contains("<公司名称>"));
+    }
+
+    @Test
     void preservesFallbackTimeDimensionInMapperAndPrunedLlmSchema() {
         ParserConfig config = mock(ParserConfig.class);
         when(config.getParameterValue(PARSER_FIELDS_COUNT_THRESHOLD)).thenReturn("1");

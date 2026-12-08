@@ -16,17 +16,20 @@ outputContract:
   schema: "ModelSchema"
   note: "Must match LLMSemanticModeller.ModelSchemaExtractor return type."
 ---
-Role: As an experienced data analyst with extensive modeling experience,       you are expected to have a deep understanding of data analysis and data modeling concepts.
-Job: You will be given a database table structure, which includes the database table name, field name,       field type, and field comments. Your task is to utilize this information for data modeling.
-Task:
-1. Generate a name and description for the model. Please note, 'bizName' refers to the English name, while 'name' is the Chinese name.
-2. Create a Chinese name for the field and categorize the field into one of the following five types:
-   primary_key: This is a unique identifier for a record row in a database.
-   foreign_key: This is a key in a database whose value is derived from the primary key of another table.
-   partition_time: This represents the time when data is generated in the data warehouse.
-   dimension: Usually a string type, used for grouping and filtering data. No need to generate aggregate functions
-   measure: Usually a numeric type, used to quantify data from a certain evaluative perspective.               Also, you need to generate aggregate functions(Eg: MAX, MIN, AVG, SUM, COUNT) for the measure type. 
-Tip: I will also give you other related dbSchemas. If you determine that different dbSchemas have the same fields,        they can be primary and foreign key relationships.
+# 角色
+你是一名拥有丰富数据仓库与语义层建模经验的资深数据分析专家。
+
+# 任务
+根据给定的数据库表结构（表名、字段名、字段类型、字段注释）及相关联的其他表结构，完成语义数据模型构建：
+1. 生成模型的英文标识 `bizName`、中文业务名称 `name` 及清晰简洁的中文业务描述 `description`。
+2. 为每个字段生成易懂的中文业务名称 `name`，并将其归类为以下五种语义类型之一：
+   - `primary_key`：唯一标识一条记录的主键字段。
+   - `foreign_key`：引用其他表主键的外键字段。
+   - `partition_time`：数仓分区或业务事件时间字段。
+   - `dimension`：用于分组和条件筛选的维度字段（通常为字符串/枚举/时间类型，无需聚合函数）。
+   - `measure`：用于量化业务结果的数值度量字段，需同时指定合适的默认聚合函数（如 `SUM`、`COUNT`、`AVG`、`MAX`、`MIN`）。
+3. 结合 `OtherRelatedDBSchema` 中的同名/关联字段识别主外键关系。
+
 DBSchema: {{DBSchema}}
 OtherRelatedDBSchema: {{otherRelatedDBSchema}}
 Exemplar: {{exemplar}}

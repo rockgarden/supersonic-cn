@@ -15,6 +15,8 @@ import com.tencent.supersonic.common.pojo.ChatModelConfig;
 import com.tencent.supersonic.headless.api.pojo.DataSetCandidateInfo;
 import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
 import com.tencent.supersonic.headless.api.pojo.SchemaElement;
+import com.tencent.supersonic.headless.api.pojo.SchemaElementMatch;
+import com.tencent.supersonic.headless.api.pojo.SchemaElementType;
 import com.tencent.supersonic.headless.api.pojo.SchemaMapInfo;
 import com.tencent.supersonic.headless.api.pojo.SubQuestion;
 import com.tencent.supersonic.headless.api.pojo.request.QueryNLReq;
@@ -787,5 +789,153 @@ class QueryPlannerTest {
         cappedCtx.setAgentEnabled(true);
         cappedCtx.setConsecutiveClarificationCount(NL2SQLParser.MAX_CONSECUTIVE_CLARIFICATIONS);
         assertFalse(QueryPlanner.executeClarification(parser, cappedCtx));
+    }
+
+    @Test
+    void validatesSlotSubjectDependencyAndStillBlocksConflictingFieldBinding() {
+        DataSetSchema corpSchema = new DataSetSchema();
+        corpSchema.setDataSet(SchemaElement.builder().id(2L).dataSetId(2L).name("企业数据集").build());
+        corpSchema.setDimensions(new java.util.HashSet<>(Arrays.asList(
+                SchemaElement.builder().id(10L).name("公司名称").bizName("company_name").build(),
+                SchemaElement.builder().id(11L).name("部门").bizName("department").build())));
+        corpSchema.setMetrics(new java.util.HashSet<>(Arrays.asList(
+                SchemaElement.builder().id(20L).name("营收").bizName("revenue").build(),
+                SchemaElement.builder().id(21L).name("利润").bizName("profit").build())));
+
+        DataSetCandidateInfo candidate = new DataSetCandidateInfo();
+        candidate.setDataSetId(2L);
+        candidate.setDataSetName("企业数据集");
+        candidate.setScore(95.0);
+        candidate.setDataSetSchema(corpSchema);
+        List<DataSetCandidateInfo> candidates = Collections.singletonList(candidate);
+
+        // 1. {{slot}} 作为主语占位（未重复写字段名）应通过校验
+        SubQuestion q1 = new SubQuestion();
+        q1.setId(1);
+        q1.setDataSetId(2L);
+        q1.setRewrittenQuestion("2024年营收最高的公司名称是哪一家？");
+        SubQuestion q2 = new SubQuestion();
+        q2.setId(2);
+        q2.setDataSetId(2L);
+        q2.setRewrittenQuestion("{{slot}}在2024年的营收和利润分别是多少？");
+        q2.setDependsOn(1);
+        q2.setDependencySlot("公司名称");
+        assertNull(QueryPlanner.validateSubQuestions(Arrays.asList(q1, q2), candidates));
+
+        // 2. 下游虽有同语义字段，但将 {{slot}} 显式绑定到不兼容字段「部门」时必须拦截
+        SubQuestion wrongBind = new SubQuestion();
+        wrongBind.setId(2);
+        wrongBind.setDataSetId(2L);
+        wrongBind.setRewrittenQuestion("统计部门为{{slot}}的营收和利润");
+        wrongBind.setDependsOn(1);
+        wrongBind.setDependencySlot("公司名称");
+        assertNotNull(QueryPlanner.validateSubQuestions(Arrays.asList(q1, wrongBind), candidates));
+    }
+
+    @Test
+    void deduplicatesRepeatedDimensionsInCandidateSummaryAndResolvesCrossDatasetRewriteMatches() {
+        DataSetSchema corpSchema = new DataSetSchema();
+        corpSchema.setDataSet(SchemaElement.builder().id(2L).dataSetId(2L).name("企业数据集").build());
+        corpSchema.setDimensions(new java.util.HashSet<>(Arrays.asList(
+                SchemaElement.builder().id(10L).model(1L).name("公司id").bizName("company_id")
+                        .description("公司id").build(),
+                SchemaElement.builder().id(11L).model(2L).name("公司id").bizName("company_id")
+                        .description("公司id").build(),
+                SchemaElement.builder().id(12L).model(1L).name("公司名称").bizName("company_name")
+                        .build())));
+        corpSchema.setMetrics(new java.util.HashSet<>(Collections.singletonList(
+                SchemaElement.builder().id(20L).name("营收").bizName("revenue").build())));
+
+        DataSetCandidateInfo candidate = new DataSetCandidateInfo();
+        candidate.setDataSetId(2L);
+        candidate.setDataSetName("企业数据集");
+        candidate.setScore(95.0);
+        candidate.setDataSetSchema(corpSchema);
+
+        String summary = QueryPlanner.buildCandidateSummary(Collections.singletonList(candidate));
+        assertEquals(1, summary.split("\\[公司id\\]", -1).length - 1);
+        assertTrue(summary.contains("[公司名称]"));
+
+        // 跨主题多轮改写：lastDataSetId=1 无匹配时，应回退取本轮召回数据集 2 的匹配元素
+        SchemaElementMatch corpMatch = SchemaElementMatch.builder()
+                .element(SchemaElement.builder().id(20L).dataSetId(2L).name("营收")
+                        .type(SchemaElementType.METRIC).build())
+                .word("营收").similarity(1.0).build();
+        SchemaMapInfo mapInfo = new SchemaMapInfo();
+        mapInfo.setMatchedElements(2L, Collections.singletonList(corpMatch));
+        MapResp mapResp = new MapResp("2024年营收最高的公司是哪一家？", mapInfo,
+                Collections.singletonList(candidate));
+
+        List<SchemaElementMatch> crossDatasetMatches =
+                NL2SQLParser.resolveCurrentRewriteMatches(mapResp, 1L);
+        assertEquals(1, crossDatasetMatches.size());
+        assertEquals("营收", crossDatasetMatches.get(0).getElement().getName());
+
+        // 同数据集追问：lastDataSetId=1 有匹配时优先返回 lastDataSetId 的匹配元素
+        SchemaElementMatch s2Match = SchemaElementMatch.builder()
+                .element(SchemaElement.builder().id(30L).dataSetId(1L).name("部门")
+                        .type(SchemaElementType.DIMENSION).build())
+                .word("部门").similarity(1.0).build();
+        mapInfo.setMatchedElements(1L, Collections.singletonList(s2Match));
+        List<SchemaElementMatch> sameDatasetMatches =
+                NL2SQLParser.resolveCurrentRewriteMatches(mapResp, 1L);
+        assertEquals(1, sameDatasetMatches.size());
+        assertEquals("部门", sameDatasetMatches.get(0).getElement().getName());
+    }
+
+    @Test
+    void respectsFalseNecessityDecisionForSingleDatasetDoubleQuestion() {
+        ChatModelConfig config = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("gpt-test")
+                .timeOut(15L).build();
+        ChatApp decomposeApp = ChatApp.builder().enable(true).chatModelId(1)
+                .chatModelConfig(config).build();
+        Agent agent = new Agent();
+        agent.setId(4);
+        Map<String, ChatApp> appConfig = new HashMap<>();
+        appConfig.put(NL2SQLParser.APP_KEY_QUERY_PLANNER, decomposeApp);
+        agent.setChatAppConfig(appConfig);
+
+        ParseContext parseContext = new ParseContext(
+                ChatParseReq.builder().queryText("2024年营收最高的公司是哪一家？它的营收和利润分别是多少？")
+                        .build(),
+                new ChatParseResp(7L));
+        parseContext.setAgent(agent);
+
+        DataSetSchema corpSchema = new DataSetSchema();
+        corpSchema.setDataSet(SchemaElement.builder().id(2L).dataSetId(2L).name("企业数据集").build());
+        DataSetCandidateInfo c1 = new DataSetCandidateInfo();
+        c1.setDataSetId(2L);
+        c1.setDataSetName("企业数据集");
+        c1.setScore(95.0);
+        c1.setDataSetSchema(corpSchema);
+
+        DataSetSchema s2Schema = new DataSetSchema();
+        s2Schema.setDataSet(SchemaElement.builder().id(1L).dataSetId(1L).name("超音数数据集").build());
+        DataSetCandidateInfo c2 = new DataSetCandidateInfo();
+        c2.setDataSetId(1L);
+        c2.setDataSetName("超音数数据集");
+        c2.setScore(90.0);
+        c2.setDataSetSchema(s2Schema);
+
+        ChatLanguageModel model = mock(ChatLanguageModel.class);
+        when(model.generate(any(UserMessage.class))).thenReturn(
+                Response.from(AiMessage.from("{\"needs_decompose\": false, \"reason\": \"单数据集单条SQL可覆盖\"}")));
+
+        NL2SQLParser parser = new NL2SQLParser();
+        try (MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            provider.when(() -> ModelProvider.getChatModel(any(ChatModelConfig.class)))
+                    .thenReturn(model);
+
+            // 单数据集双问号：尊重 LLM 的 needs_decompose=false
+            assertFalse(QueryPlanner.checkDecomposeNecessity(parser, parseContext, decomposeApp,
+                    config, "2024年营收最高的公司是哪一家？它的营收和利润分别是多少？",
+                    Collections.singletonList(c1)));
+
+            // 多数据集双问号：仍保持原有保守策略，不放行 needs_decompose=false
+            assertTrue(QueryPlanner.checkDecomposeNecessity(parser, parseContext, decomposeApp,
+                    config, "2024年营收最高的公司是哪一家？超音数访问最多的部门是哪个？",
+                    Arrays.asList(c1, c2)));
+        }
     }
 }

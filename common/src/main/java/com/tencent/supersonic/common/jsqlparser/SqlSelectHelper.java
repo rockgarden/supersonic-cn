@@ -41,12 +41,14 @@ import net.sf.jsqlparser.statement.select.SelectItem;
 import net.sf.jsqlparser.statement.select.SelectVisitorAdapter;
 import net.sf.jsqlparser.statement.select.SetOperationList;
 import net.sf.jsqlparser.statement.select.WithItem;
+import net.sf.jsqlparser.util.TablesNamesFinder;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -529,6 +531,65 @@ public class SqlSelectHelper {
     public static String getTableName(String sql) {
         Table table = getTable(sql);
         return StringUtil.replaceBackticks(table.getName());
+    }
+
+    /**
+     * Extracts all referenced base table names across FROM, JOIN, subqueries, UNION branches, and
+     * CTE bodies (excluding CTE alias names). Throws if SQL cannot be parsed or is not a SELECT.
+     */
+    public static Set<String> getAllTableNames(String sql) {
+        if (StringUtils.isBlank(sql)) {
+            throw new IllegalArgumentException("SQL is blank");
+        }
+        Statement statement;
+        try {
+            statement = CCJSqlParserUtil.parse(sql);
+        } catch (JSQLParserException e) {
+            throw new IllegalArgumentException("Failed to parse SQL: " + e.getMessage(), e);
+        }
+        Select selectStatement = null;
+        if (statement instanceof ParenthesedSelect) {
+            selectStatement = ((ParenthesedSelect) statement).getSelect();
+        } else if (statement instanceof Select) {
+            selectStatement = (Select) statement;
+        }
+        if (selectStatement == null) {
+            throw new IllegalArgumentException("SQL is not a SELECT statement");
+        }
+        Set<String> cteNames = new HashSet<>();
+        if (!CollectionUtils.isEmpty(selectStatement.getWithItemsList())) {
+            for (WithItem withItem : selectStatement.getWithItemsList()) {
+                if (withItem != null && withItem.getAlias() != null
+                        && StringUtils.isNotBlank(withItem.getAlias().getName())) {
+                    cteNames.add(normalizeIdentifier(withItem.getAlias().getName()).toLowerCase());
+                }
+            }
+        }
+        TablesNamesFinder finder = new TablesNamesFinder() {
+            @Override
+            public void visit(WithItem withItem) {
+                if (withItem != null && withItem.getAlias() != null
+                        && StringUtils.isNotBlank(withItem.getAlias().getName())) {
+                    cteNames.add(normalizeIdentifier(withItem.getAlias().getName()).toLowerCase());
+                }
+                super.visit(withItem);
+            }
+        };
+        Set<String> rawTables = finder.getTables((Statement) selectStatement);
+        Set<String> tables = new LinkedHashSet<>();
+        if (rawTables != null) {
+            for (String tableName : rawTables) {
+                if (StringUtils.isBlank(tableName)) {
+                    continue;
+                }
+                String normalized = normalizeIdentifier(tableName);
+                if (StringUtils.isNotBlank(normalized)
+                        && !cteNames.contains(normalized.toLowerCase())) {
+                    tables.add(normalized);
+                }
+            }
+        }
+        return tables;
     }
 
     public static List<String> getAggregateFields(String sql) {

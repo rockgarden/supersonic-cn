@@ -308,4 +308,27 @@ class SqlSelectHelperTest {
         Boolean hasGroupBy = SqlSelectHelper.hasGroupBy(sql);
         Assert.assertEquals(hasGroupBy, true);
     }
+
+    @Test
+    void testGetAllTableNamesAcrossCteJoinAndUnion() {
+        String cteSql = "WITH base AS (SELECT `公司名称`, `营收` FROM `企业数据集`) "
+                + "SELECT `公司名称`, SUM(`营收`) FROM base GROUP BY `公司名称`";
+        Assert.assertEquals(Set.of("企业数据集"), SqlSelectHelper.getAllTableNames(cteSql));
+
+        String joinSql = "SELECT a.`公司名称` FROM `企业数据集` a JOIN `外部表` b ON a.`公司名称` = b.`公司名称`";
+        Assert.assertEquals(Set.of("企业数据集", "外部表"), SqlSelectHelper.getAllTableNames(joinSql));
+
+        String unionSql = "SELECT `公司名称` FROM (SELECT `公司名称` FROM `表A`) t1 "
+                + "UNION ALL SELECT `公司名称` FROM `表B`";
+        Assert.assertEquals(Set.of("表A", "表B"), SqlSelectHelper.getAllTableNames(unionSql));
+
+        String nestedCteSql = "SELECT * FROM (WITH `内层临时表` AS "
+                + "(SELECT `公司名称` FROM `企业数据集`) SELECT `公司名称` FROM 内层临时表) t";
+        Assert.assertEquals(Set.of("企业数据集"), SqlSelectHelper.getAllTableNames(nestedCteSql));
+
+        Assert.assertThrows(IllegalArgumentException.class,
+                () -> SqlSelectHelper.getAllTableNames("   "));
+        Assert.assertThrows(IllegalArgumentException.class,
+                () -> SqlSelectHelper.getAllTableNames("DELETE FROM `企业数据集`"));
+    }
 }

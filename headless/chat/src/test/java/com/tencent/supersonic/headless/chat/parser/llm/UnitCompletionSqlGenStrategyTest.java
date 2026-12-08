@@ -1,20 +1,28 @@
 package com.tencent.supersonic.headless.chat.parser.llm;
 
 import com.alibaba.fastjson2.JSON;
+import com.tencent.supersonic.common.pojo.ChatApp;
+import com.tencent.supersonic.common.pojo.ChatModelConfig;
+import com.tencent.supersonic.headless.chat.parser.ParserConfig;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -129,6 +137,65 @@ class UnitCompletionSqlGenStrategyTest {
                 field("6", "price_min", "最低价格", "NUMBER", null)));
         assertNull(UnitCompletionSqlGenStrategy.inferDeterministicUnit(
                 field("7", "count_hr", "HR人数", "NUMBER", null)));
+    }
+
+    @Test
+    void respectsAgentConfigSkipsInvalidModelAndDoesNotMutateModelConfig() {
+        AtomicInteger llmCalls = new AtomicInteger();
+        AtomicReference<ChatModelConfig> receivedConfig = new AtomicReference<>();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        when(mockModel.generate(anyList())).thenReturn(
+                Response.from(AiMessage.from("[{\"name\":\"营收\",\"unit\":\"亿元\"}]")));
+
+        UnitCompletionSqlGenStrategy strategy = new UnitCompletionSqlGenStrategy() {
+            @Override
+            protected ChatLanguageModel getChatLanguageModel(ChatModelConfig chatModelConfig) {
+                llmCalls.incrementAndGet();
+                receivedConfig.set(chatModelConfig);
+                return mockModel;
+            }
+        };
+        ParserConfig parserConfig = mock(ParserConfig.class);
+        when(parserConfig.getParameterValue(ParserConfig.PARSER_FORMAT_JSON_TYPE))
+                .thenReturn("json_object");
+        ReflectionTestUtils.setField(strategy, "parserConfig", parserConfig);
+        strategy.clearCache();
+
+        // 1. Agent disabled -> skips LLM, still runs 0ms deterministic unit inference
+        ChatApp disabledApp = ChatApp.builder().enable(false).build();
+        List<Map<String, Object>> disabledFields = new ArrayList<>();
+        disabledFields.add(field("2", "stay_hours", "停留时长", "NUMBER", null));
+        disabledFields.add(field("2", "revenue", "营收", "NUMBER", null));
+        strategy.completeFieldUnits(disabledFields, disabledApp);
+        assertEquals(0, llmCalls.get());
+        assertEquals("小时", disabledFields.get(0).get("unit"));
+        assertNull(disabledFields.get(1).get("unit"));
+
+        // 2. Agent enabled without valid model config -> skips LLM (no fallback to DEMO_CHAT_MODEL)
+        ChatApp incompleteApp = ChatApp.builder().enable(true).chatModelConfig(null).build();
+        List<Map<String, Object>> incompleteFields = new ArrayList<>();
+        incompleteFields.add(field("2", "revenue", "营收", "NUMBER", null));
+        strategy.completeFieldUnits(incompleteFields, incompleteApp);
+        assertEquals(0, llmCalls.get());
+        assertNull(incompleteFields.get(0).get("unit"));
+
+        // 3. Agent enabled with valid model config -> invokes LLM with copied config (no mutation)
+        ChatModelConfig originalConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("qwen-plus")
+                .jsonFormat(false)
+                .build();
+        ChatApp validApp = ChatApp.builder().enable(true).chatModelConfig(originalConfig).build();
+        List<Map<String, Object>> validFields = new ArrayList<>();
+        validFields.add(field("2", "revenue", "营收", "NUMBER", null));
+        strategy.completeFieldUnits(validFields, validApp);
+        assertEquals(1, llmCalls.get());
+        assertEquals("亿元", validFields.get(0).get("unit"));
+        assertNotNull(receivedConfig.get());
+        assertNotSame(originalConfig, receivedConfig.get());
+        assertTrue(Boolean.TRUE.equals(receivedConfig.get().getJsonFormat()));
+        assertFalse(Boolean.TRUE.equals(originalConfig.getJsonFormat()));
     }
 
     private static Map<String, Object> field(String modelId, String bizName, String name,

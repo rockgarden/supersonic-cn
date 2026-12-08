@@ -28,6 +28,7 @@ import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
 import com.tencent.supersonic.headless.api.pojo.DataSetCandidateInfo;
 import com.tencent.supersonic.headless.api.pojo.SchemaElementMatch;
 import com.tencent.supersonic.headless.api.pojo.SchemaElementType;
+import com.tencent.supersonic.headless.api.pojo.SchemaMapInfo;
 import com.tencent.supersonic.headless.api.pojo.SemanticParseInfo;
 import com.tencent.supersonic.headless.api.pojo.SubQuestion;
 import com.tencent.supersonic.headless.api.pojo.enums.MapModeEnum;
@@ -128,7 +129,7 @@ public class NL2SQLParser implements ChatQueryParser {
         ChatAppManager.register(APP_KEY_QUERY_PLANNER,
                 ChatApp.builder().name("意图与问题规划").appModule(AppModule.CHAT)
                         .description("识别意图、判断数据范围并规划查询步骤")
-                        .enable(true).build());
+                        .enable(true).intercept(true).build());
     }
 
     public boolean accept(ParseContext parseContext) {
@@ -755,6 +756,9 @@ public class NL2SQLParser implements ChatQueryParser {
         try {
             ChatLayerService chatLayerService = ContextUtils.getBean(ChatLayerService.class);
             QueryNLReq rewriteReq = copyQueryRequest(queryNLReq);
+            if (rewriteReq.isAgentEnabled()) {
+                rewriteReq.setSkipEmbeddingMapper(true);
+            }
             MapResp currentMapResult = chatLayerService.map(rewriteReq);
             if (currentMapResult == null) {
                 PipelineTrace.status(TraceNode.TraceStatus.SKIPPED);
@@ -763,12 +767,9 @@ public class NL2SQLParser implements ChatQueryParser {
             }
             parseContext.cacheIntentMap(currentMapResult, rewriteReq.getQueryText(),
                     rewriteReq.getDataSetIds());
-            Long dataId = lastParseInfo.getDataSetId();
-            List<SchemaElementMatch> matchedElements = currentMapResult.getMapInfo() == null
-                    ? Collections.emptyList()
-                    : currentMapResult.getMapInfo().getMatchedElements(dataId);
-            String currMapStr = generateSchemaPrompt(
-                    matchedElements == null ? Collections.emptyList() : matchedElements);
+            List<SchemaElementMatch> matchedElements = resolveCurrentRewriteMatches(
+                    currentMapResult, lastParseInfo.getDataSetId());
+            String currMapStr = generateSchemaPrompt(matchedElements);
             String histMapStr = generateSchemaPrompt(lastParseInfo.getElementMatches());
             Map<String, Object> variables = new HashMap<>();
             variables.put("current_question", currentMapResult.getQueryText());
@@ -787,7 +788,7 @@ public class NL2SQLParser implements ChatQueryParser {
             String rewrittenQuery = response == null || response.content() == null
                     ? null : StringUtils.trim(response.content().text());
             KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "QueryRewrite",
-                    currentMapResult.getQueryText(), prompt.text(), response, startTime);
+                    currentMapResult.getQueryText(), prompt.text(), rewrittenQuery, startTime);
             PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
             PipelineTrace.attr("originalQuestion", original);
             PipelineTrace.attr("rewrittenQuestion", rewrittenQuery);
@@ -808,6 +809,51 @@ public class NL2SQLParser implements ChatQueryParser {
                     + "continuing with the original question", e);
             return null;
         }
+    }
+
+    static List<SchemaElementMatch> resolveCurrentRewriteMatches(MapResp currentMapResult,
+            Long lastDataSetId) {
+        if (currentMapResult == null) {
+            return Collections.emptyList();
+        }
+        SchemaMapInfo mapInfo = currentMapResult.getMapInfo();
+        if (lastDataSetId != null && mapInfo != null) {
+            List<SchemaElementMatch> lastMatches = mapInfo.getMatchedElements(lastDataSetId);
+            if (CollectionUtils.isNotEmpty(lastMatches)) {
+                return lastMatches;
+            }
+        }
+        List<DataSetCandidateInfo> candidates = currentMapResult.getDataSetCandidates();
+        if (CollectionUtils.isNotEmpty(candidates)) {
+            DataSetCandidateInfo best = candidates.stream()
+                    .filter(Objects::nonNull)
+                    .filter(c -> c.getDataSetId() != null)
+                    .sorted(Comparator.comparing(DataSetCandidateInfo::isFallback)
+                            .thenComparing(Comparator.comparingDouble(
+                                    DataSetCandidateInfo::getScore).reversed()))
+                    .findFirst().orElse(null);
+            if (best != null) {
+                if (mapInfo != null) {
+                    List<SchemaElementMatch> bestMatches =
+                            mapInfo.getMatchedElements(best.getDataSetId());
+                    if (CollectionUtils.isNotEmpty(bestMatches)) {
+                        return bestMatches;
+                    }
+                }
+                if (CollectionUtils.isNotEmpty(best.getElementMatches())) {
+                    return best.getElementMatches();
+                }
+            }
+        }
+        if (mapInfo != null && CollectionUtils.isNotEmpty(mapInfo.getMatchedDataSetInfos())) {
+            for (Long matchedId : mapInfo.getMatchedDataSetInfos()) {
+                List<SchemaElementMatch> matches = mapInfo.getMatchedElements(matchedId);
+                if (CollectionUtils.isNotEmpty(matches)) {
+                    return matches;
+                }
+            }
+        }
+        return Collections.emptyList();
     }
 
     /** 与 decomposeSkipReason 对齐的跳过判断：条件不满足时不调用模型。 */

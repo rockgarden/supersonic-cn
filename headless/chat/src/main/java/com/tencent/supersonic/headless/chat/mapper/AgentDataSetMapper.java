@@ -648,9 +648,13 @@ public class AgentDataSetMapper extends BaseMapper {
             } else {
                 String metrics = dsSchema.getMetrics().stream()
                         .map(SchemaElement::getName)
+                        .filter(StringUtils::isNotBlank)
+                        .distinct()
                         .collect(Collectors.joining(", "));
                 String dimensions = dsSchema.getDimensions().stream()
                         .map(SchemaElement::getName)
+                        .filter(StringUtils::isNotBlank)
+                        .distinct()
                         .collect(Collectors.joining(", "));
                 if (StringUtils.isBlank(metrics)) {
                     metrics = "(none)";

@@ -406,6 +406,60 @@ class SqlReplaceHelperTest {
                 "SELECT SUM(访问次数) AS top10总播放量 FROM (SELECT 部门, SUM(访问次数) AS 访问次数 FROM 超音数 "
                         + "GROUP BY 部门 ORDER BY 2 DESC LIMIT 10) AS top10",
                 replaceSql);
+
+        String backtickAliasSql = "SELECT company_name, SUM(revenue) AS `revenue` FROM t_2 "
+                + "GROUP BY company_name ORDER BY SUM(revenue) DESC LIMIT 1";
+        Assert.assertEquals(
+                "SELECT company_name, SUM(revenue) AS `revenue` FROM t_2 "
+                        + "GROUP BY company_name ORDER BY 2 DESC LIMIT 1",
+                SqlReplaceHelper.replaceAggAliasOrderbyField(backtickAliasSql));
+    }
+
+    @Test
+    void testReplaceFieldsTranslatesAggInOrderByAndHavingWhilePreservingTopLevelAlias() {
+        Map<String, String> fieldMap = new HashMap<>();
+        fieldMap.put("公司名称", "company_name");
+        fieldMap.put("营收", "revenue");
+        fieldMap.put("利润", "profit");
+        fieldMap.put("财年", "year_time");
+
+        String orderByAggSql = "SELECT `公司名称`, SUM(`营收`) AS `营收`, SUM(`利润`) AS `利润` "
+                + "FROM `企业数据集` WHERE `财年` = '2024' GROUP BY `公司名称` "
+                + "ORDER BY SUM(`营收`) DESC LIMIT 1";
+        String replacedOrderByAgg = SqlReplaceHelper.replaceFieldsPreservingCteAliases(
+                orderByAggSql, new HashMap<>(fieldMap));
+        Assert.assertEquals(
+                "SELECT company_name, SUM(revenue) AS `营收`, SUM(profit) AS `利润` "
+                        + "FROM `企业数据集` WHERE year_time = '2024' GROUP BY company_name "
+                        + "ORDER BY SUM(revenue) DESC LIMIT 1",
+                replacedOrderByAgg);
+
+        String orderByAliasSql = "SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称` ORDER BY `营收` DESC LIMIT 1";
+        String replacedOrderByAlias = SqlReplaceHelper.replaceFieldsPreservingCteAliases(
+                orderByAliasSql, new HashMap<>(fieldMap));
+        Assert.assertEquals(
+                "SELECT company_name, SUM(revenue) AS `营收` FROM `企业数据集` "
+                        + "GROUP BY company_name ORDER BY `营收` DESC LIMIT 1",
+                replacedOrderByAlias);
+
+        String havingAggSql = "SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称` HAVING SUM(`营收`) > 100";
+        String replacedHavingAgg = SqlReplaceHelper.replaceFieldsPreservingCteAliases(
+                havingAggSql, new HashMap<>(fieldMap));
+        Assert.assertEquals(
+                "SELECT company_name, SUM(revenue) AS `营收` FROM `企业数据集` "
+                        + "GROUP BY company_name HAVING SUM(revenue) > 100",
+                replacedHavingAgg);
+
+        String havingAliasSql = "SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称` HAVING `营收` > 100";
+        String replacedHavingAlias = SqlReplaceHelper.replaceFieldsPreservingCteAliases(
+                havingAliasSql, new HashMap<>(fieldMap));
+        Assert.assertEquals(
+                "SELECT company_name, SUM(revenue) AS `营收` FROM `企业数据集` "
+                        + "GROUP BY company_name HAVING `营收` > 100",
+                replacedHavingAlias);
     }
 
     protected Map<String, String> initParams() {

@@ -38,6 +38,8 @@ import com.tencent.supersonic.common.jsqlparser.SqlAddHelper;
 import com.tencent.supersonic.common.jsqlparser.SqlRemoveHelper;
 import com.tencent.supersonic.common.jsqlparser.SqlReplaceHelper;
 import com.tencent.supersonic.common.jsqlparser.SqlSelectHelper;
+import com.tencent.supersonic.common.pojo.ChatApp;
+import com.tencent.supersonic.common.pojo.ChatModelConfig;
 import com.tencent.supersonic.common.pojo.QueryColumn;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.exception.InvalidArgumentException;
@@ -60,11 +62,13 @@ import com.tencent.supersonic.headless.api.pojo.response.SearchResult;
 import com.tencent.supersonic.headless.api.pojo.response.SubQuestionGroup;
 import com.tencent.supersonic.headless.api.pojo.response.SemanticQueryResp;
 import com.tencent.supersonic.headless.api.pojo.response.SemanticTranslateResp;
+import com.tencent.supersonic.headless.chat.parser.llm.UnitCompletionSqlGenStrategy;
 import com.tencent.supersonic.headless.chat.query.QueryManager;
 import com.tencent.supersonic.headless.chat.query.SemanticQuery;
 import com.tencent.supersonic.headless.chat.query.llm.s2sql.LLMSqlQuery;
 import com.tencent.supersonic.headless.server.facade.service.ChatLayerService;
 import com.tencent.supersonic.headless.server.facade.service.SemanticLayerService;
+import com.tencent.supersonic.headless.server.utils.ModelConfigHelper;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import net.sf.jsqlparser.expression.Expression;
@@ -327,8 +331,9 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                     }
                 }
                 final QueryResult activeResult = queryResult;
+                final Agent activeAgent = executeContext.getAgent();
                 PipelineTrace.span("POST_PROCESS", "UnitCompletion", "PROCESSOR",
-                        () -> completeQueryColumnUnits(activeResult));
+                        () -> completeQueryColumnUnits(activeResult, activeAgent));
                 for (ExecuteResultProcessor processor : executeResultProcessors) {
                     PipelineTrace.runSpi("POST_PROCESS", processor,
                             () -> processor.accept(executeContext),
@@ -374,7 +379,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 PromptScopeContext.AUTO_PROFILE.equalsIgnoreCase(StringUtils.trimToEmpty(configured)));
     }
 
-    private void completeQueryColumnUnits(QueryResult queryResult) {
+    private void completeQueryColumnUnits(QueryResult queryResult, Agent agent) {
         if (queryResult == null || CollectionUtils.isEmpty(queryResult.getQueryColumns())) {
             return;
         }
@@ -385,8 +390,9 @@ public class ChatQueryServiceImpl implements ChatQueryService {
         if (!UnitCompletionHelper.hasFieldsNeedUnitCompletion(resultList)) {
             return;
         }
+        ChatApp unitApp = resolveUnitCompletionApp(agent);
         List<Map<String, Object>> completedFields =
-                UnitCompletionHelper.completeFieldUnits(resultList);
+                UnitCompletionHelper.completeFieldUnits(resultList, unitApp);
         if (CollectionUtils.isEmpty(completedFields)) {
             return;
         }
@@ -394,6 +400,31 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 .map(map -> UNIT_OBJECT_MAPPER.convertValue(map, QueryColumn.class))
                 .collect(Collectors.toList());
         queryResult.setQueryColumns(beanList);
+    }
+
+    static ChatApp resolveUnitCompletionApp(Agent agent) {
+        if (agent == null || agent.getChatAppConfig() == null) {
+            return null;
+        }
+        ChatApp configured = agent.getChatAppConfig()
+                .get(UnitCompletionSqlGenStrategy.UNIT_COMPLETION_APP_KEY);
+        if (configured == null) {
+            return null;
+        }
+        if (!configured.isEnable() || configured.getChatModelConfig() != null
+                || configured.getChatModelId() == null) {
+            return configured;
+        }
+        ChatApp hydrated = new ChatApp();
+        org.springframework.beans.BeanUtils.copyProperties(configured, hydrated);
+        try {
+            ChatModelConfig resolvedConfig = ModelConfigHelper.getChatModelConfig(hydrated);
+            hydrated.setChatModelConfig(resolvedConfig);
+        } catch (Exception e) {
+            log.warn("Failed to resolve ChatModelConfig for UNIT_COMPLETION_PARSER (modelId={})",
+                    configured.getChatModelId(), e);
+        }
+        return hydrated;
     }
 
     List<DataSetSchema> normalizeSimilarDataSets(List<DataSetSchema> schemas) {
@@ -1822,7 +1853,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
 
         executeContext.setResponse(queryResult);
         if (queryResult != null) {
-            completeQueryColumnUnits(queryResult);
+            completeQueryColumnUnits(queryResult, executeContext.getAgent());
             for (ExecuteResultProcessor processor : executeResultProcessors) {
                 if (processor.accept(executeContext)) {
                     processor.process(executeContext);

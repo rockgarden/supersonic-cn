@@ -59,7 +59,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -549,14 +551,56 @@ class QueryPlanner {
                 summary.append(", description=").append(schema.getDataSet().getDescription());
             }
             summary.append("\nMetrics:");
-            schema.getMetrics().stream().sorted(Comparator.comparing(SchemaElement::getName))
+            deduplicateElementsForSummary(schema.getMetrics())
                     .forEach(element -> appendElement(summary, element));
             summary.append("\nDimensions:");
-            schema.getDimensions().stream().sorted(Comparator.comparing(SchemaElement::getName))
+            deduplicateElementsForSummary(schema.getDimensions())
                     .forEach(element -> appendElement(summary, element));
             summary.append("\n");
         }
         return summary.toString();
+    }
+
+    private static List<SchemaElement> deduplicateElementsForSummary(
+            Collection<SchemaElement> elements) {
+        if (CollectionUtils.isEmpty(elements)) {
+            return Collections.emptyList();
+        }
+        Map<String, SchemaElement> merged = new LinkedHashMap<>();
+        elements.stream()
+                .filter(Objects::nonNull)
+                .filter(e -> StringUtils.isNotBlank(e.getName()))
+                .sorted(Comparator.comparing(SchemaElement::getName)
+                        .thenComparing(e -> StringUtils.defaultString(e.getBizName())))
+                .forEach(element -> {
+                    String key = element.getName() + "::"
+                            + StringUtils.defaultString(element.getBizName());
+                    SchemaElement existing = merged.get(key);
+                    if (existing == null) {
+                        SchemaElement copy = SchemaElement.builder()
+                                .name(element.getName())
+                                .bizName(element.getBizName())
+                                .description(element.getDescription())
+                                .alias(CollectionUtils.isEmpty(element.getAlias())
+                                        ? null : new ArrayList<>(new LinkedHashSet<>(element.getAlias())))
+                                .build();
+                        merged.put(key, copy);
+                    } else {
+                        if (StringUtils.isBlank(existing.getDescription())
+                                && StringUtils.isNotBlank(element.getDescription())) {
+                            existing.setDescription(element.getDescription());
+                        }
+                        if (!CollectionUtils.isEmpty(element.getAlias())) {
+                            LinkedHashSet<String> aliases = new LinkedHashSet<>();
+                            if (!CollectionUtils.isEmpty(existing.getAlias())) {
+                                aliases.addAll(existing.getAlias());
+                            }
+                            aliases.addAll(element.getAlias());
+                            existing.setAlias(new ArrayList<>(aliases));
+                        }
+                    }
+                });
+        return new ArrayList<>(merged.values());
     }
 
     private static void appendElement(StringBuilder summary, SchemaElement element) {
@@ -698,12 +742,57 @@ class QueryPlanner {
             for (SchemaElement dependentElement : dependentElements) {
                 Set<String> dependentNames = dependencyNames(dependentElement);
                 if (dependentNames.stream().anyMatch(upstreamNames::contains)
-                        && dependentNames.stream().anyMatch(dependentQuestion::contains)) {
+                        && isSlotCompatibleWithDependentQuestion(dependentQuestion,
+                                dependentNames, dependentElements)) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    private static final Pattern SLOT_BINDING_SUFFIX_PATTERN = Pattern.compile(
+            "(?:为|是|等于|=|:|：|\\bis\\b|\\bequals\\b|\\bin\\b)\\s*$");
+
+    private static boolean isSlotCompatibleWithDependentQuestion(String dependentQuestion,
+            Set<String> matchingDependentNames, List<SchemaElement> dependentElements) {
+        if (matchingDependentNames.stream().anyMatch(dependentQuestion::contains)) {
+            return true;
+        }
+        if (!dependentQuestion.contains("{{slot}}")) {
+            return false;
+        }
+        Set<String> incompatibleFieldNames = new HashSet<>();
+        for (SchemaElement element : dependentElements) {
+            Set<String> names = dependencyNames(element);
+            if (Collections.disjoint(names, matchingDependentNames)) {
+                incompatibleFieldNames.addAll(names);
+            }
+        }
+        if (incompatibleFieldNames.isEmpty()) {
+            return true;
+        }
+        int fromIndex = 0;
+        while (true) {
+            int slotPos = dependentQuestion.indexOf("{{slot}}", fromIndex);
+            if (slotPos < 0) {
+                break;
+            }
+            String prefix = dependentQuestion.substring(0, slotPos)
+                    .replaceAll("[\\s'\"`‘’“”()（）]+$", "");
+            java.util.regex.Matcher matcher = SLOT_BINDING_SUFFIX_PATTERN.matcher(prefix);
+            if (matcher.find()) {
+                String beforeBinding = prefix.substring(0, matcher.start())
+                        .replaceAll("[\\s'\"`‘’“”()（）]+$", "");
+                for (String otherName : incompatibleFieldNames) {
+                    if (StringUtils.isNotBlank(otherName) && beforeBinding.endsWith(otherName)) {
+                        return false;
+                    }
+                }
+            }
+            fromIndex = slotPos + "{{slot}}".length();
+        }
+        return true;
     }
 
     private static List<SchemaElement> dependencyElements(DataSetSchema schema) {
@@ -1268,7 +1357,7 @@ class QueryPlanner {
                 question, prompt.text(), output, startTime);
         Boolean need = parseNecessityDecision(output);
         if (Boolean.FALSE.equals(need)) {
-            if (hasMultipleQuestions(question)) {
+            if (candidates != null && candidates.size() > 1 && hasMultipleQuestions(question)) {
                 LOGGER.info("QUERY_DECOMPOSE necessity decision ignored: multiple question segments");
                 return true;
             }
@@ -1431,14 +1520,8 @@ class QueryPlanner {
                         candidates.size());
                 if (!candidates.isEmpty() && !candidates.get(0).isFallback()) {
                     attachSingleMatchedParse(parseContext, mapResp, candidates.get(0));
-                    if (hasMultipleQuestions(queryNLReq.getQueryText())) {
-                        LOGGER.info("QUERY_DECOMPOSE single-candidate necessity short-circuited: "
-                                + "multiple question segments");
-                        singleNeedsPlan = true;
-                    } else {
-                        singleNeedsPlan = parser.checkDecomposeNecessity(parseContext, decomposeApp,
-                                modelConfig, queryNLReq.getQueryText(), candidates);
-                    }
+                    singleNeedsPlan = parser.checkDecomposeNecessity(parseContext, decomposeApp,
+                            modelConfig, queryNLReq.getQueryText(), candidates);
                     if (!singleNeedsPlan) {
                         parseContext.setSingleStep(true);
                         parseContext.setDecompositionWarning(null);

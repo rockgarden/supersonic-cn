@@ -678,12 +678,38 @@ const AgentForm: React.FC<Props> = ({
     }
   };
 
-  const tips = [
+  const defaultTips = [
     '自定义提示词模板可嵌入以下变量，将由系统自动进行替换：',
     '-{{exemplar}} :替换成few-shot示例，示例个数由系统配置',
     '-{{question}} :替换成用户问题，拼接了一定的补充信息',
     '-{{schema}} :替换成数据语义信息，根据用户问题映射而来',
   ];
+
+  const getPromptVariableTips = (appKey: string) => {
+    if (appKey === 'S2SQL_CORRECTOR') {
+      return [
+        '自定义提示词模板可嵌入以下变量，将由系统自动进行替换：',
+        '-{{question}} :替换成当前用户问题',
+        '-{{schema}} :替换成数据集语义信息（含 SideInfo 时间与上下文补充信息）',
+        '-{{sql}} :替换成待审查与修正的语义 SQL（也兼容 {{inputSql}} / {{input_sql}}）',
+        '-{{sideInfo}} :替换成附加上下文信息（如 CurrentDate、LatestDataTime、术语等）',
+        '-{{currentDate}} :替换成当前日期（YYYY-MM-DD）',
+      ];
+    }
+    if (appKey === 'PHYSICAL_SQL_CORRECTOR') {
+      return [
+        '自定义提示词模板可嵌入以下变量，将由系统自动进行替换：',
+        '-{{question}} :替换成当前用户问题',
+        '-{{sql}} :替换成待优化的物理执行 SQL',
+      ];
+    }
+    return defaultTips;
+  };
+
+  const isCorrectorMissingModel = (appKey: string) =>
+    (appKey === 'S2SQL_CORRECTOR' || appKey === 'PHYSICAL_SQL_CORRECTOR') &&
+    Boolean(effectiveChatAppConfig?.[appKey]?.enable) &&
+    !effectiveChatAppConfig?.[appKey]?.chatModelId;
 
   const renderChatAppScene = (item: (typeof modelTypeOptions)[number]) => (
     <div
@@ -712,6 +738,11 @@ const AgentForm: React.FC<Props> = ({
         </Tooltip>
         {item.value === 'SMALL_TALK' && smallTalkDependency.hasDependencyIssue && (
           <Tooltip title={smallTalkDependency.warningText}>
+            <ExclamationCircleOutlined style={{ color: '#faad14' }} />
+          </Tooltip>
+        )}
+        {isCorrectorMissingModel(String(item.value)) && (
+          <Tooltip title="已开启该修正场景，但尚未选择应用模型，运行时将自动跳过">
             <ExclamationCircleOutlined style={{ color: '#faad14' }} />
           </Tooltip>
         )}
@@ -976,6 +1007,15 @@ const AgentForm: React.FC<Props> = ({
                       display: currentChatModel === item.value ? 'block' : 'none',
                     }}
                   >
+                    {isCorrectorMissingModel(String(item.value)) && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        message="尚未选择应用模型"
+                        description="当前修正场景已开启，但未绑定应用模型；运行时将自动安全跳过，请在下方选择应用模型后保存。"
+                      />
+                    )}
                     {item.value === 'SMALL_TALK' && smallTalkDependency.smallTalkEnabled && (
                       <Alert
                         type={smallTalkDependency.hasDependencyIssue ? 'warning' : 'info'}
@@ -1191,7 +1231,7 @@ const AgentForm: React.FC<Props> = ({
                                 overlayInnerStyle={{ width: 400 }}
                                 title={
                                   <>
-                                    {tips.map((tip) => (
+                                    {getPromptVariableTips(String(item.value)).map((tip) => (
                                       <div key={tip}>{tip}</div>
                                     ))}
                                   </>
