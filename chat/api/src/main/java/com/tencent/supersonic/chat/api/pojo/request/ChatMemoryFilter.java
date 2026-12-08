@@ -7,6 +7,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.Date;
 import java.util.List;
 
 @Data
@@ -21,6 +22,8 @@ public class ChatMemoryFilter {
 
     private String question;
 
+    private String exactQuestion;
+
     private List<String> questions;
 
     private MemoryStatus status;
@@ -28,6 +31,12 @@ public class ChatMemoryFilter {
     private MemoryReviewResult llmReviewRet;
 
     private MemoryReviewResult humanReviewRet;
+
+    private Boolean unreviewedOnly;
+
+    private Date createdBefore;
+
+    private Integer limit;
 
     private String sort = "desc";
     private String orderCondition;
