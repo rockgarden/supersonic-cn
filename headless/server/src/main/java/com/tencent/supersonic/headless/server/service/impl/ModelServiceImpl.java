@@ -11,6 +11,7 @@ import com.tencent.supersonic.common.pojo.exception.InvalidArgumentException;
 import com.tencent.supersonic.common.util.JsonUtil;
 import com.tencent.supersonic.headless.api.pojo.*;
 import com.tencent.supersonic.headless.api.pojo.enums.DimensionType;
+import com.tencent.supersonic.headless.api.pojo.enums.MetricDefineType;
 import com.tencent.supersonic.headless.api.pojo.request.*;
 import com.tencent.supersonic.headless.api.pojo.response.*;
 import com.tencent.supersonic.headless.server.modeller.SemanticModeller;
@@ -731,12 +732,17 @@ public class ModelServiceImpl implements ModelService {
         }
 
         if (!CollectionUtils.isEmpty(metricReqList)) {
-            // 目前modeltail中的measure
+            if (modelDetail.getMeasures() == null) {
+                modelDetail.setMeasures(new ArrayList<>());
+            }
+            // 目前modelDetail中的measure
             Map<String, Measure> mesureMap = modelDetail.getMeasures().stream()
                     .collect(Collectors.toMap(Measure::getBizName, a -> a, (k1, k2) -> k1));
             metricReqList.forEach(metricReq -> {
-                if (null != metricReq.getMetricDefineByMeasureParams() && !CollectionUtils
-                        .isEmpty(metricReq.getMetricDefineByMeasureParams().getMeasures())) {
+                if (MetricDefineType.MEASURE.equals(metricReq.getMetricDefineType())
+                        && null != metricReq.getMetricDefineByMeasureParams()
+                        && !CollectionUtils
+                                .isEmpty(metricReq.getMetricDefineByMeasureParams().getMeasures())) {
                     for (Measure alterMeasure : metricReq.getMetricDefineByMeasureParams()
                             .getMeasures()) {
                         if (mesureMap.containsKey(alterMeasure.getBizName())) {
@@ -744,10 +750,9 @@ public class ModelServiceImpl implements ModelService {
                             BeanUtils.copyProperties(alterMeasure, measure);
                         } else {
                             modelDetail.getMeasures().add(alterMeasure);
+                            mesureMap.put(alterMeasure.getBizName(), alterMeasure);
                         }
                     }
-                } else {
-                    modelDetail.getMeasures().clear();
                 }
             });
         }

@@ -5,14 +5,20 @@ import com.tencent.supersonic.auth.api.authentication.service.UserService;
 import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.AggOperatorEnum;
 import com.tencent.supersonic.common.pojo.enums.StatusEnum;
+import com.tencent.supersonic.common.util.JsonUtil;
 import com.tencent.supersonic.headless.api.pojo.Dimension;
 import com.tencent.supersonic.headless.api.pojo.DimensionTimeTypeParams;
+import com.tencent.supersonic.headless.api.pojo.FieldParam;
 import com.tencent.supersonic.headless.api.pojo.Identify;
 import com.tencent.supersonic.headless.api.pojo.Measure;
+import com.tencent.supersonic.headless.api.pojo.MetricDefineByFieldParams;
+import com.tencent.supersonic.headless.api.pojo.MetricDefineByMeasureParams;
 import com.tencent.supersonic.headless.api.pojo.ModelDetail;
 import com.tencent.supersonic.headless.api.pojo.MetaFilter;
 import com.tencent.supersonic.headless.api.pojo.enums.DimensionType;
 import com.tencent.supersonic.headless.api.pojo.enums.IdentifyType;
+import com.tencent.supersonic.headless.api.pojo.enums.MetricDefineType;
+import com.tencent.supersonic.headless.api.pojo.request.MetricReq;
 import com.tencent.supersonic.headless.api.pojo.request.ModelDescReq;
 import com.tencent.supersonic.headless.api.pojo.request.ModelReq;
 import com.tencent.supersonic.headless.api.pojo.response.DimensionResp;
@@ -267,6 +273,58 @@ class ModelServiceImplTest {
 
         Assertions.assertEquals("AI dimension description", dimension.getDescription());
         Assertions.assertEquals("AI date alias", dimension.getAlias());
+    }
+
+    @Test
+    void updateModelByDimAndMetricPreservesMeasuresWhenAddingFieldMetric() {
+        ModelRepository modelRepository = Mockito.mock(ModelRepository.class);
+        ModelService modelService = mockModelService(modelRepository);
+
+        ModelDetail existingDetail = new ModelDetail();
+        existingDetail.setMeasures(Lists.newArrayList(
+                new Measure("播放量", "js_play_cnt", "sum", 1),
+                new Measure("下载量", "down_cnt", "sum", 1)));
+        ModelDO modelDO = new ModelDO();
+        modelDO.setId(7L);
+        modelDO.setModelDetail(JsonUtil.toString(existingDetail));
+        when(modelRepository.getModelById(7L)).thenReturn(modelDO);
+
+        MetricReq fieldMetric = new MetricReq();
+        fieldMetric.setModelId(7L);
+        fieldMetric.setName("歌手数");
+        fieldMetric.setBizName("singer_count");
+        fieldMetric.setMetricDefineType(MetricDefineType.FIELD);
+        MetricDefineByFieldParams fieldParams = new MetricDefineByFieldParams();
+        fieldParams.setExpr("count(distinct singer_name)");
+        fieldParams.setFields(Lists.newArrayList(new FieldParam("singer_name")));
+        fieldMetric.setMetricDefineByFieldParams(fieldParams);
+
+        modelService.updateModelByDimAndMetric(7L, null, Lists.newArrayList(fieldMetric),
+                User.getDefaultUser());
+
+        ModelDetail saved = JsonUtil.toObject(modelDO.getModelDetail(), ModelDetail.class);
+        Assertions.assertEquals(2, saved.getMeasures().size());
+        Assertions.assertEquals("js_play_cnt", saved.getMeasures().get(0).getBizName());
+        Assertions.assertEquals("sum", saved.getMeasures().get(0).getAgg());
+
+        // MEASURE-type metric updates should still update existing measures properly
+        MetricReq measureMetric = new MetricReq();
+        measureMetric.setModelId(7L);
+        measureMetric.setName("播放量");
+        measureMetric.setBizName("js_play_cnt");
+        measureMetric.setMetricDefineType(MetricDefineType.MEASURE);
+        MetricDefineByMeasureParams measureParams = new MetricDefineByMeasureParams();
+        measureParams.setExpr("js_play_cnt");
+        measureParams.setMeasures(Lists.newArrayList(new Measure("总播放量", "js_play_cnt", "SUM", 1)));
+        measureMetric.setMetricDefineByMeasureParams(measureParams);
+
+        modelService.updateModelByDimAndMetric(7L, null, Lists.newArrayList(measureMetric),
+                User.getDefaultUser());
+
+        ModelDetail updated = JsonUtil.toObject(modelDO.getModelDetail(), ModelDetail.class);
+        Assertions.assertEquals(2, updated.getMeasures().size());
+        Assertions.assertEquals("SUM", updated.getMeasures().get(0).getAgg());
+        Assertions.assertEquals("总播放量", updated.getMeasures().get(0).getName());
     }
 
     private ModelService mockModelService(ModelRepository modelRepository) {

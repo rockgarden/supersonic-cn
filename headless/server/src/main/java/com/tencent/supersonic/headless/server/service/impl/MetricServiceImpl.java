@@ -783,18 +783,25 @@ public class MetricServiceImpl extends ServiceImpl<MetricDOMapper, MetricDO>
         }
         // Measure define will get from first measure
         if (MetricDefineType.MEASURE.equals(metricResp.getMetricDefineType())) {
-            List<Measure> measures = modelResp.getModelDetail().getMeasures();
-            List<Measure> measureParams = metricResp.getMetricDefineByMeasureParams().getMeasures();
+            List<Measure> measureParams = metricResp.getMetricDefineByMeasureParams() == null ? null
+                    : metricResp.getMetricDefineByMeasureParams().getMeasures();
             if (CollectionUtils.isEmpty(measureParams)) {
                 return null;
             }
             Measure firstMeasure = measureParams.get(0);
-
-            for (Measure measure : measures) {
-                if (measure.getBizName().equalsIgnoreCase(firstMeasure.getBizName())) {
-                    return measure.getAgg();
+            List<Measure> measures = modelResp.getModelDetail() == null ? null
+                    : modelResp.getModelDetail().getMeasures();
+            if (!CollectionUtils.isEmpty(measures)) {
+                for (Measure measure : measures) {
+                    if (measure.getBizName() != null
+                            && measure.getBizName().equalsIgnoreCase(firstMeasure.getBizName())) {
+                        return measure.getAgg();
+                    }
                 }
             }
+            // Fallback to agg stored inside the metric's own measure params when modelDetail.measures
+            // is missing (e.g. legacy models previously cleared by FIELD/METRIC metric creation)
+            return firstMeasure.getAgg();
         }
 
         return null;

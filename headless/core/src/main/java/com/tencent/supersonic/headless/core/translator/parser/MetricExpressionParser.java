@@ -57,13 +57,20 @@ public class MetricExpressionParser implements QueryParser {
 
         Set<String> allFields = new HashSet<>();
         Map<String, Measure> allMeasures = new HashMap<>();
-        semanticSchema.getModelResps().forEach(modelResp -> {
-            allFields.addAll(modelResp.getFieldList());
-            if (modelResp.getModelDetail().getMeasures() != null) {
-                modelResp.getModelDetail().getMeasures()
-                        .forEach(measure -> allMeasures.put(measure.getBizName(), measure));
-            }
-        });
+        if (semanticSchema.getModelResps() != null) {
+            semanticSchema.getModelResps().forEach(modelResp -> {
+                allFields.addAll(modelResp.getFieldList());
+                if (modelResp.getModelDetail() != null
+                        && modelResp.getModelDetail().getMeasures() != null) {
+                    modelResp.getModelDetail().getMeasures()
+                            .forEach(measure -> allMeasures.put(measure.getBizName(), measure));
+                }
+            });
+        }
+        // Fallback: recover Measure definitions from metric type_params when modelDetail.measures
+        // is empty or missing the measure (e.g. legacy models previously cleared on FIELD metric creation)
+        populateFallbackMeasures(allMetrics, allMeasures);
+        populateFallbackMeasures(queryMetrics, allMeasures);
 
         Map<String, String> visitedMetrics = new HashMap<>();
         Map<String, String> metric2Expr = new HashMap<>();
@@ -79,6 +86,26 @@ public class MetricExpressionParser implements QueryParser {
         }
 
         return metric2Expr;
+    }
+
+    private void populateFallbackMeasures(Collection<MetricSchemaResp> metrics,
+            Map<String, Measure> allMeasures) {
+        if (CollectionUtils.isEmpty(metrics)) {
+            return;
+        }
+        for (MetricSchemaResp metric : metrics) {
+            if (metric == null || !MetricDefineType.MEASURE.equals(metric.getMetricDefineType())
+                    || metric.getMetricDefineByMeasureParams() == null
+                    || CollectionUtils
+                            .isEmpty(metric.getMetricDefineByMeasureParams().getMeasures())) {
+                continue;
+            }
+            for (Measure measure : metric.getMetricDefineByMeasureParams().getMeasures()) {
+                if (measure != null && StringUtils.isNotBlank(measure.getBizName())) {
+                    allMeasures.putIfAbsent(measure.getBizName(), measure);
+                }
+            }
+        }
     }
 
     private String buildFieldExpr(final List<MetricSchemaResp> metricResps,
