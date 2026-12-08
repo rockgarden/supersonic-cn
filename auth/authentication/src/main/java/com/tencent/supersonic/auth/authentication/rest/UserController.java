@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 @RestController
@@ -65,9 +66,18 @@ public class UserController {
     @DeleteMapping("/delete/{userId}")
     public void delete(@PathVariable("userId") long userId, HttpServletRequest httpServletRequest,
             HttpServletResponse httpServletResponse) throws IllegalAccessException {
-        User user = userService.getCurrentUser(httpServletRequest, httpServletResponse);
-        if (user.getIsAdmin() != 1) {
+        User currentUser = userService.getCurrentUser(httpServletRequest, httpServletResponse);
+        if (currentUser.getIsAdmin() != 1) {
             throw new IllegalAccessException("only admin can delete user");
+        }
+        User targetUser = userService.getUserList(null).stream()
+                .filter(user -> user.getId() != null && user.getId().equals(userId))
+                .findFirst()
+                .orElseThrow(() -> new RuntimeException("user not exist, id: " + userId));
+        boolean isSelf = Objects.equals(targetUser.getName(), currentUser.getName())
+                || (currentUser.getId() != null && currentUser.getId().equals(targetUser.getId()));
+        if (isSelf) {
+            throw new IllegalAccessException("不能删除当前登录用户");
         }
         userService.deleteUser(userId);
     }

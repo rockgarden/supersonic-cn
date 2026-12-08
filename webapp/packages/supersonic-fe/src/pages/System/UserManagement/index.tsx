@@ -1,7 +1,8 @@
 import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
-import { Button, message, Modal, Popconfirm, Space, Tag } from 'antd';
+import { Button, message, Modal, Popconfirm, Space, Tag, Tooltip } from 'antd';
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { useModel } from '@umijs/max';
 import { deleteUser, getUserList } from '@/services/user';
 import type { UserItem } from '@/services/user';
 import UserModal from './UserModal';
@@ -14,9 +15,21 @@ export interface IRef {
 }
 
 const UserManagement = forwardRef<IRef>((_, ref) => {
+  const { initialState = {} } = useModel('@@initialState');
+  const { currentUser = {} } = initialState as any;
+
+  // 目标用户是否为当前登录用户：优先按 id 精确匹配，兜底按用户名匹配
+  const isSelf = (record: UserItem) => {
+    const targetName = currentUser?.name || currentUser?.staffName;
+    if (currentUser?.id != null) {
+      return record.id === currentUser.id;
+    }
+    return !!targetName && record.name === targetName;
+  };
+
   const [open, { setTrue: openModal, setFalse: closeModal }] = useBoolean(false);
   const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);
-  const [currentUser, setCurrentUser] = useState<UserItem>();
+  const [editingUser, setEditingUser] = useState<UserItem>();
   const actionRef = useRef<ActionType>();
 
   useImperativeHandle(ref, () => ({
@@ -65,16 +78,15 @@ const UserManagement = forwardRef<IRef>((_, ref) => {
       title: '操作',
       valueType: 'option',
       width: 120,
-      render: (_, record) => (
-        <Space>
+      render: (_, record) => {
+        const self = isSelf(record);
+        const deleteBtn = self ? (
           <a
-            onClick={() => {
-              setCurrentUser(record);
-              setCreateModalVisible(true);
-            }}
+            style={{ color: 'rgba(0, 0, 0, 0.25)', cursor: 'not-allowed', pointerEvents: 'none' }}
           >
-            编辑
+            删除
           </a>
+        ) : (
           <Popconfirm
             title="确认删除该用户？"
             okText="是"
@@ -91,8 +103,25 @@ const UserManagement = forwardRef<IRef>((_, ref) => {
           >
             <a>删除</a>
           </Popconfirm>
-        </Space>
-      ),
+        );
+        return (
+          <Space>
+            <a
+              onClick={() => {
+                setEditingUser(record);
+                setCreateModalVisible(true);
+              }}
+            >
+              编辑
+            </a>
+            {self ? (
+              <Tooltip title="当前登录用户不可删除">{deleteBtn}</Tooltip>
+            ) : (
+              deleteBtn
+            )}
+          </Space>
+        );
+      },
     },
   ];
 
@@ -129,7 +158,7 @@ const UserManagement = forwardRef<IRef>((_, ref) => {
             key="create"
             type="primary"
             onClick={() => {
-              setCurrentUser(undefined);
+              setEditingUser(undefined);
               setCreateModalVisible(true);
             }}
           >
@@ -140,7 +169,7 @@ const UserManagement = forwardRef<IRef>((_, ref) => {
       {createModalVisible && (
         <UserModal
           open={createModalVisible}
-          currentUser={currentUser}
+          currentUser={editingUser}
           onCancel={() => {
             setCreateModalVisible(false);
           }}
