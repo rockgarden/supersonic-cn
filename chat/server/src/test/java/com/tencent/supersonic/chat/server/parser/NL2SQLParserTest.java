@@ -3042,4 +3042,496 @@ class NL2SQLParserTest {
             pool.shutdownNow();
         }
     }
+
+    @Test
+    void resolveHistoryQuestionPrefersRewrittenAndExemplarBeforeRawQueryText() {
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("只看总部在加州的");
+
+        SemanticParseInfo parseWithRewrittenProp = new SemanticParseInfo();
+        parseWithRewrittenProp.getProperties().put(
+                NL2SQLParser.REWRITTEN_QUERY_TEXT_PROPERTY,
+                "2024年总部在加州的各公司的营收和利润是多少？");
+        parseWithRewrittenProp.getProperties().put(
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.PROPERTY_KEY,
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.builder()
+                        .question("来自 exemplar 的问句").build());
+        assertEquals("2024年总部在加州的各公司的营收和利润是多少？",
+                NL2SQLParser.resolveHistoryQuestion(lastQuery, parseWithRewrittenProp));
+
+        SemanticParseInfo parseWithExemplarObj = new SemanticParseInfo();
+        parseWithExemplarObj.getProperties().put(
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.PROPERTY_KEY,
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.builder()
+                        .question("2024年总部在加州的各公司的营收和利润是多少？").build());
+        assertEquals("2024年总部在加州的各公司的营收和利润是多少？",
+                NL2SQLParser.resolveHistoryQuestion(lastQuery, parseWithExemplarObj));
+
+        // JSON 反序列化后 properties 中的 exemplar 会成为 Map
+        SemanticParseInfo parseWithExemplarMap = new SemanticParseInfo();
+        parseWithExemplarMap.getProperties().put(
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.PROPERTY_KEY,
+                Collections.singletonMap("question", "  2024年总部在加州的各公司的营收和利润是多少？  "));
+        assertEquals("2024年总部在加州的各公司的营收和利润是多少？",
+                NL2SQLParser.resolveHistoryQuestion(lastQuery, parseWithExemplarMap));
+
+        // 兜底回退原始问句
+        SemanticParseInfo emptyParse = new SemanticParseInfo();
+        assertEquals("只看总部在加州的",
+                NL2SQLParser.resolveHistoryQuestion(lastQuery, emptyParse));
+    }
+
+    @Test
+    void generateHistorySchemaPromptFiltersNoiseDimensionsAndDeduplicates() {
+        List<SchemaElementMatch> matches = Arrays.asList(
+                SchemaElementMatch.builder().word("营收").element(SchemaElement.builder()
+                        .id(1L).name("营收").bizName("revenue")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("利润").element(SchemaElement.builder()
+                        .id(2L).name("利润").bizName("profit")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("品牌成立时间").element(SchemaElement.builder()
+                        .id(3L).name("品牌成立时间").bizName("brand_established_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(4L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(5L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司名称").element(SchemaElement.builder()
+                        .id(6L).name("公司名称").bizName("company_name")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("财年").element(SchemaElement.builder()
+                        .id(7L).name("财年").bizName("year_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("总部地点").element(SchemaElement.builder()
+                        .id(8L).name("总部地点").bizName("headquarter_address")
+                        .type(SchemaElementType.DIMENSION).build()).build()
+        );
+        String histSql = "SELECT `公司名称`, `营收`, `利润` FROM `企业数据集` "
+                + "WHERE `财年` = '2024' AND `总部地点` = '加州' GROUP BY `公司名称`";
+
+        String prompt = NL2SQLParser.generateHistorySchemaPrompt(matches, histSql);
+        assertEquals("'metrics:':[营收,利润],'dimensions:':[公司名称,财年,总部地点],'values:':[]", prompt);
+    }
+
+    @Test
+    void generateHistorySchemaPromptKeepsValueMatchesAndFallsBackSafely() {
+        List<SchemaElementMatch> matches = Arrays.asList(
+                SchemaElementMatch.builder().word("营收").element(SchemaElement.builder()
+                        .id(1L).name("营收").bizName("revenue")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("品牌成立时间").element(SchemaElement.builder()
+                        .id(2L).name("品牌成立时间").bizName("brand_established_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("加州").element(SchemaElement.builder()
+                        .id(3L).name("总部地点").bizName("headquarter_address")
+                        .type(SchemaElementType.VALUE).build()).build(),
+                SchemaElementMatch.builder().word("纽约").element(SchemaElement.builder()
+                        .id(4L).name("分支地点").bizName("branch_address")
+                        .type(SchemaElementType.VALUE).build()).build()
+        );
+        String histSql = "SELECT `营收` FROM `企业数据集` WHERE `总部地点` = '加州'";
+        assertEquals("'metrics:':[营收],'dimensions:':[],'values:':[加州]",
+                NL2SQLParser.generateHistorySchemaPrompt(matches, histSql));
+
+        // 非法 SQL 安全回退到去重后的原 schema
+        List<SchemaElementMatch> dupMatches = Arrays.asList(
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(4L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(5L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build()
+        );
+        assertEquals("'metrics:':[],'dimensions:':[公司id],'values:':[]",
+                NL2SQLParser.generateHistorySchemaPrompt(dupMatches, "NOT A VALID SQL ???"));
+    }
+
+    @Test
+    void rewriteMultiTurnIfNeededUsesRewrittenHistoryQuestionAndSqlScopedSchema() {
+        String histSql = "SELECT `公司名称`, `营收`, `利润` FROM `企业数据集` "
+                + "WHERE `财年` = '2024' AND `总部地点` = '加州' GROUP BY `公司名称`";
+        SemanticParseInfo lastParse = new SemanticParseInfo();
+        lastParse.setDataSet(SchemaElement.builder()
+                .id(2L).dataSetId(2L).name("企业数据集").type(SchemaElementType.DATASET).build());
+        lastParse.getSqlInfo().setCorrectedS2SQL(histSql);
+        lastParse.getProperties().put(
+                com.tencent.supersonic.common.pojo.Text2SQLExemplar.PROPERTY_KEY,
+                Collections.singletonMap("question", "2024年总部在加州的各公司的营收和利润是多少？"));
+        lastParse.setElementMatches(Arrays.asList(
+                SchemaElementMatch.builder().word("营收").element(SchemaElement.builder()
+                        .id(1L).name("营收").bizName("revenue")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("利润").element(SchemaElement.builder()
+                        .id(2L).name("利润").bizName("profit")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("品牌成立时间").element(SchemaElement.builder()
+                        .id(3L).name("品牌成立时间").bizName("brand_established_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(4L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司id").element(SchemaElement.builder()
+                        .id(5L).name("公司id").bizName("company_id")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司名称").element(SchemaElement.builder()
+                        .id(6L).name("公司名称").bizName("company_name")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("财年").element(SchemaElement.builder()
+                        .id(7L).name("财年").bizName("year_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("总部地点").element(SchemaElement.builder()
+                        .id(8L).name("总部地点").bizName("headquarter_address")
+                        .type(SchemaElementType.DIMENSION).build()).build()
+        ));
+
+        QueryResult histResult = new QueryResult();
+        histResult.setQueryState(QueryState.SUCCESS);
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("只看总部在加州的");
+        lastQuery.setQueryResult(histResult);
+        lastQuery.setParseInfos(Collections.singletonList(lastParse));
+
+        ChatApp multiTurnApp = ChatApp.builder()
+                .enable(true)
+                .chatModelId(1)
+                .prompt(com.tencent.supersonic.common.prompt.PromptRegistry.getInstance()
+                        .getTemplate(NL2SQLParser.APP_KEY_MULTI_TURN))
+                .build();
+        Agent agent = new Agent();
+        agent.setId(4);
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_MULTI_TURN, multiTurnApp));
+
+        ChatParseReq req = ChatParseReq.builder()
+                .chatId(101)
+                .queryId(11L)
+                .queryText("再对比一下它们2023年的数据")
+                .build();
+        ParseContext parseContext = new ParseContext(req, new ChatParseResp(11L));
+        parseContext.setAgent(agent);
+
+        QueryNLReq queryNLReq = new QueryNLReq();
+        queryNLReq.setQueryText("再对比一下它们2023年的数据");
+        queryNLReq.setAgentEnabled(true);
+
+        ChatManageService chatManageService = mock(ChatManageService.class);
+        when(chatManageService.getChatQueries(101)).thenReturn(Collections.singletonList(lastQuery));
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        MapResp mapResp = new MapResp("再对比一下它们2023年的数据", new SchemaMapInfo());
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("test-model")
+                .apiKey("test-key")
+                .build();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        ArgumentCaptor<UserMessage> promptCaptor = ArgumentCaptor.forClass(UserMessage.class);
+        when(mockModel.generate(promptCaptor.capture())).thenReturn(
+                Response.from(AiMessage.from("对比总部在加州的各公司2024年和2023年的营收和利润")));
+
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<com.tencent.supersonic.headless.server.utils.ModelConfigHelper> cfgHelper =
+                        mockStatic(com.tencent.supersonic.headless.server.utils.ModelConfigHelper.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class)).thenReturn(chatManageService);
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            cfgHelper.when(() -> com.tencent.supersonic.headless.server.utils.ModelConfigHelper
+                    .getChatModelConfig(multiTurnApp)).thenReturn(modelConfig);
+            provider.when(() -> ModelProvider.getChatModel(modelConfig)).thenReturn(mockModel);
+
+            String rewritten = parser.rewriteMultiTurnIfNeeded(parseContext, queryNLReq);
+
+            assertEquals("对比总部在加州的各公司2024年和2023年的营收和利润", rewritten);
+            String renderedPrompt = promptCaptor.getValue().singleText();
+            assertTrue(renderedPrompt.contains(
+                    "#History Question: 2024年总部在加州的各公司的营收和利润是多少？"),
+                    "Expected rewritten history question in prompt, got:\n" + renderedPrompt);
+            assertTrue(renderedPrompt.contains(
+                    "#History Mapped Schema: 'metrics:':[营收,利润],'dimensions:':[公司名称,财年,总部地点],'values:':[]"),
+                    "Expected SQL-scoped history schema without noise in prompt, got:\n" + renderedPrompt);
+            assertFalse(renderedPrompt.contains("品牌成立时间"),
+                    "Unrelated brand dimension must not leak into history schema");
+            assertFalse(renderedPrompt.contains("公司id,公司id"),
+                    "Duplicate dimension names must not appear in history schema");
+        }
+    }
+
+    @Test
+    void rewriteMultiTurnUpdatesParseContextAndUsesRewrittenHistoryContext() {
+        String histSql = "SELECT `公司名称`, `营收`, `利润` FROM `企业数据集` "
+                + "WHERE `财年` = '2024' AND `总部地点` = '加州' GROUP BY `公司名称`";
+        SemanticParseInfo lastParse = new SemanticParseInfo();
+        lastParse.setDataSet(SchemaElement.builder()
+                .id(2L).dataSetId(2L).name("企业数据集").type(SchemaElementType.DATASET).build());
+        lastParse.getSqlInfo().setCorrectedS2SQL(histSql);
+        lastParse.getProperties().put(
+                NL2SQLParser.REWRITTEN_QUERY_TEXT_PROPERTY,
+                "2024年总部在加州的各公司的营收和利润是多少？");
+        lastParse.setElementMatches(Arrays.asList(
+                SchemaElementMatch.builder().word("营收").element(SchemaElement.builder()
+                        .id(1L).name("营收").bizName("revenue")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("品牌成立时间").element(SchemaElement.builder()
+                        .id(3L).name("品牌成立时间").bizName("brand_established_time")
+                        .type(SchemaElementType.DIMENSION).build()).build(),
+                SchemaElementMatch.builder().word("公司名称").element(SchemaElement.builder()
+                        .id(6L).name("公司名称").bizName("company_name")
+                        .type(SchemaElementType.DIMENSION).build()).build()
+        ));
+
+        QueryResult histResult = new QueryResult();
+        histResult.setQueryState(QueryState.SUCCESS);
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("只看总部在加州的");
+        lastQuery.setQueryResult(histResult);
+        lastQuery.setParseInfos(Collections.singletonList(lastParse));
+
+        ChatApp multiTurnApp = ChatApp.builder()
+                .enable(true)
+                .chatModelId(1)
+                .prompt(com.tencent.supersonic.common.prompt.PromptRegistry.getInstance()
+                        .getTemplate(NL2SQLParser.APP_KEY_MULTI_TURN))
+                .build();
+        Agent agent = new Agent();
+        agent.setId(4);
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_MULTI_TURN, multiTurnApp));
+
+        ChatParseReq req = ChatParseReq.builder()
+                .chatId(102)
+                .queryId(12L)
+                .queryText("再对比一下它们2023年的数据")
+                .build();
+        ParseContext parseContext = new ParseContext(req, new ChatParseResp(12L));
+        parseContext.setAgent(agent);
+
+        QueryNLReq queryNLReq = new QueryNLReq();
+        queryNLReq.setQueryText("再对比一下它们2023年的数据");
+
+        ChatManageService chatManageService = mock(ChatManageService.class);
+        when(chatManageService.getChatQueries(102)).thenReturn(Collections.singletonList(lastQuery));
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        MapResp mapResp = new MapResp("再对比一下它们2023年的数据", new SchemaMapInfo());
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("test-model")
+                .apiKey("test-key")
+                .build();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        ArgumentCaptor<UserMessage> promptCaptor = ArgumentCaptor.forClass(UserMessage.class);
+        when(mockModel.generate(promptCaptor.capture())).thenReturn(
+                Response.from(AiMessage.from("对比总部在加州的各公司2024年和2023年的营收和利润")));
+
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<com.tencent.supersonic.headless.server.utils.ModelConfigHelper> cfgHelper =
+                        mockStatic(com.tencent.supersonic.headless.server.utils.ModelConfigHelper.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class)).thenReturn(chatManageService);
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            cfgHelper.when(() -> com.tencent.supersonic.headless.server.utils.ModelConfigHelper
+                    .getChatModelConfig(multiTurnApp)).thenReturn(modelConfig);
+            provider.when(() -> ModelProvider.getChatModel(modelConfig)).thenReturn(mockModel);
+
+            parser.rewriteMultiTurn(parseContext, queryNLReq);
+
+            assertEquals("对比总部在加州的各公司2024年和2023年的营收和利润",
+                    queryNLReq.getQueryText());
+            assertEquals("对比总部在加州的各公司2024年和2023年的营收和利润",
+                    parseContext.getRewrittenQueryText());
+            String renderedPrompt = promptCaptor.getValue().singleText();
+            assertTrue(renderedPrompt.contains(
+                    "#History Question: 2024年总部在加州的各公司的营收和利润是多少？"));
+            assertTrue(renderedPrompt.contains(
+                    "#History Mapped Schema: 'metrics:':[营收],'dimensions:':[公司名称],'values:':[]"));
+            assertFalse(renderedPrompt.contains("品牌成立时间"));
+        }
+    }
+
+    @Test
+    void isDegenerateHistoryEchoDetectsHistoryRepeatWithPunctuationAndAllowsNormalFollowUp() {
+        String originalOutOfScope = "昨天北京的天气怎么样？ / 上个月各门店的退货率是多少？";
+        String historyQuestion = "2025年营收最高的是哪个公司？";
+
+        assertTrue(NL2SQLParser.isDegenerateHistoryEcho(
+                "2025年营收最高的是哪个公司？", originalOutOfScope, historyQuestion, historyQuestion));
+        assertTrue(NL2SQLParser.isDegenerateHistoryEcho(
+                "2025年营收最高的是哪个公司", originalOutOfScope, historyQuestion, historyQuestion));
+        assertTrue(NL2SQLParser.isDegenerateHistoryEcho(
+                "只看总部在加州的", originalOutOfScope,
+                "2024年总部在加州的各公司的营收和利润是多少？", "只看总部在加州的？"));
+
+        // 正常多轮追问改写（带新条件）不应被拦截
+        assertFalse(NL2SQLParser.isDegenerateHistoryEcho(
+                "2024年营收最高的是哪个公司？", "那2024年呢？", historyQuestion, historyQuestion));
+        // 用户自己重复提同一问题时，改写与原问题一致，不应判定为异常复读
+        assertFalse(NL2SQLParser.isDegenerateHistoryEcho(
+                historyQuestion, historyQuestion, historyQuestion, historyQuestion));
+    }
+
+    @Test
+    void rewriteMultiTurnIfNeededRejectsDegenerateHistoryEchoOnOutOfScopeQuestion() {
+        String histSql = "SELECT `公司名称`, SUM(`营收`) AS `总营收` FROM `企业数据集` "
+                + "WHERE `财年` = 2025 GROUP BY `公司名称` ORDER BY `总营收` DESC LIMIT 1";
+        SemanticParseInfo lastParse = new SemanticParseInfo();
+        lastParse.setDataSet(SchemaElement.builder()
+                .id(2L).dataSetId(2L).name("企业数据集").type(SchemaElementType.DATASET).build());
+        lastParse.getSqlInfo().setCorrectedS2SQL(histSql);
+        lastParse.setElementMatches(Arrays.asList(
+                SchemaElementMatch.builder().word("营收").element(SchemaElement.builder()
+                        .id(1L).name("营收").bizName("revenue")
+                        .type(SchemaElementType.METRIC).build()).build(),
+                SchemaElementMatch.builder().word("财年").element(SchemaElement.builder()
+                        .id(7L).name("财年").bizName("year_time")
+                        .type(SchemaElementType.DIMENSION).build()).build()
+        ));
+
+        QueryResult histResult = new QueryResult();
+        histResult.setQueryState(QueryState.SUCCESS);
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("2025年营收最高的是哪个公司？");
+        lastQuery.setQueryResult(histResult);
+        lastQuery.setParseInfos(Collections.singletonList(lastParse));
+
+        ChatApp multiTurnApp = ChatApp.builder()
+                .enable(true)
+                .chatModelId(1)
+                .prompt(com.tencent.supersonic.common.prompt.PromptRegistry.getInstance()
+                        .getTemplate(NL2SQLParser.APP_KEY_MULTI_TURN))
+                .build();
+        Agent agent = new Agent();
+        agent.setId(4);
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_MULTI_TURN, multiTurnApp));
+
+        String outOfScope = "昨天北京的天气怎么样？ / 上个月各门店的退货率是多少？";
+        ChatParseReq req = ChatParseReq.builder()
+                .chatId(103)
+                .queryId(20L)
+                .queryText(outOfScope)
+                .build();
+        ParseContext parseContext = new ParseContext(req, new ChatParseResp(20L));
+        parseContext.setAgent(agent);
+
+        QueryNLReq queryNLReq = new QueryNLReq();
+        queryNLReq.setQueryText(outOfScope);
+        queryNLReq.setAgentEnabled(true);
+
+        ChatManageService chatManageService = mock(ChatManageService.class);
+        when(chatManageService.getChatQueries(103)).thenReturn(Collections.singletonList(lastQuery));
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        MapResp mapResp = new MapResp(outOfScope, new SchemaMapInfo());
+        mapResp.setNoMatchingDataSet(true);
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("test-model")
+                .apiKey("test-key")
+                .build();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        ArgumentCaptor<UserMessage> promptCaptor = ArgumentCaptor.forClass(UserMessage.class);
+        when(mockModel.generate(promptCaptor.capture())).thenReturn(
+                Response.from(AiMessage.from("2025年营收最高的是哪个公司？")));
+
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<com.tencent.supersonic.headless.server.utils.ModelConfigHelper> cfgHelper =
+                        mockStatic(com.tencent.supersonic.headless.server.utils.ModelConfigHelper.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class)).thenReturn(chatManageService);
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            cfgHelper.when(() -> com.tencent.supersonic.headless.server.utils.ModelConfigHelper
+                    .getChatModelConfig(multiTurnApp)).thenReturn(modelConfig);
+            provider.when(() -> ModelProvider.getChatModel(modelConfig)).thenReturn(mockModel);
+
+            String rewritten = parser.rewriteMultiTurnIfNeeded(parseContext, queryNLReq);
+
+            assertNull(rewritten, "Degenerate history echo must be rejected so original question is preserved");
+            String renderedPrompt = promptCaptor.getValue().singleText();
+            int standaloneRuleIdx = renderedPrompt.indexOf("最高优先级");
+            int historySqlRuleIdx = renderedPrompt.indexOf("继承的分析主体与分组实体");
+            assertTrue(standaloneRuleIdx > 0 && historySqlRuleIdx > standaloneRuleIdx,
+                    "Standalone no-rewrite rule must appear before follow-up SQL anchor rule");
+        }
+    }
+
+    @Test
+    void rewriteMultiTurnRejectsDegenerateHistoryEchoAndPreservesOriginalQuestion() {
+        String histSql = "SELECT `公司名称`, SUM(`营收`) AS `总营收` FROM `企业数据集` "
+                + "WHERE `财年` = 2025 GROUP BY `公司名称` ORDER BY `总营收` DESC LIMIT 1";
+        SemanticParseInfo lastParse = new SemanticParseInfo();
+        lastParse.setDataSet(SchemaElement.builder()
+                .id(2L).dataSetId(2L).name("企业数据集").type(SchemaElementType.DATASET).build());
+        lastParse.getSqlInfo().setCorrectedS2SQL(histSql);
+
+        QueryResult histResult = new QueryResult();
+        histResult.setQueryState(QueryState.SUCCESS);
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("2025年营收最高的是哪个公司？");
+        lastQuery.setQueryResult(histResult);
+        lastQuery.setParseInfos(Collections.singletonList(lastParse));
+
+        ChatApp multiTurnApp = ChatApp.builder()
+                .enable(true)
+                .chatModelId(1)
+                .prompt(com.tencent.supersonic.common.prompt.PromptRegistry.getInstance()
+                        .getTemplate(NL2SQLParser.APP_KEY_MULTI_TURN))
+                .build();
+        Agent agent = new Agent();
+        agent.setId(4);
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_MULTI_TURN, multiTurnApp));
+
+        String outOfScope = "昨天北京的天气怎么样？ / 上个月各门店的退货率是多少？";
+        ChatParseReq req = ChatParseReq.builder()
+                .chatId(104)
+                .queryId(21L)
+                .queryText(outOfScope)
+                .build();
+        ParseContext parseContext = new ParseContext(req, new ChatParseResp(21L));
+        parseContext.setAgent(agent);
+
+        QueryNLReq queryNLReq = new QueryNLReq();
+        queryNLReq.setQueryText(outOfScope);
+
+        ChatManageService chatManageService = mock(ChatManageService.class);
+        when(chatManageService.getChatQueries(104)).thenReturn(Collections.singletonList(lastQuery));
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        MapResp mapResp = new MapResp(outOfScope, new SchemaMapInfo());
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("test-model")
+                .apiKey("test-key")
+                .build();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        when(mockModel.generate(any(UserMessage.class))).thenReturn(
+                Response.from(AiMessage.from("2025年营收最高的是哪个公司？")));
+
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<com.tencent.supersonic.headless.server.utils.ModelConfigHelper> cfgHelper =
+                        mockStatic(com.tencent.supersonic.headless.server.utils.ModelConfigHelper.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class)).thenReturn(chatManageService);
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            cfgHelper.when(() -> com.tencent.supersonic.headless.server.utils.ModelConfigHelper
+                    .getChatModelConfig(multiTurnApp)).thenReturn(modelConfig);
+            provider.when(() -> ModelProvider.getChatModel(modelConfig)).thenReturn(mockModel);
+
+            parser.rewriteMultiTurn(parseContext, queryNLReq);
+
+            assertEquals(outOfScope, queryNLReq.getQueryText());
+            assertNull(parseContext.getRewrittenQueryText());
+        }
+    }
 }

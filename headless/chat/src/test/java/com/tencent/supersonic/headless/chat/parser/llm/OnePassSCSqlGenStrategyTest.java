@@ -78,12 +78,20 @@ class OnePassSCSqlGenStrategyTest {
     @Test
     void defaultInstructionForbidsTranslatingSchemaIdentifiersWithoutDuplication() {
         String renderedPrompt = captureRenderedPrompt(OnePassSCSqlGenStrategy.INSTRUCTION);
-        assertTrue(renderedPrompt.contains("NEVER translate non-English/Chinese table or column names into English"));
-        assertTrue(renderedPrompt.contains("in the same language as the `Question`"));
-        assertTrue(renderedPrompt.contains("DO NOT fabricate `WHERE` or `LIKE` filter conditions"));
-        assertFalse(renderedPrompt.contains("【字段命名严格规范】"));
-        assertFalse(renderedPrompt.contains("【过滤条件严格规范】"));
+        assertTrue(renderedPrompt.contains("【字段命名严格规范】"));
+        assertTrue(renderedPrompt.contains("严禁将中文字段名或表名翻译、改写为英文"));
+        assertTrue(renderedPrompt.contains("并与用户提问语言保持一致"));
+        assertTrue(renderedPrompt.contains("【过滤条件严格规范】"));
+        assertTrue(renderedPrompt.contains("严禁为未在 `Values` 中出现的维度值凭空编造过滤条件"));
+        assertTrue(renderedPrompt.contains("【指标与聚合严格规范】"));
+        assertTrue(renderedPrompt.contains("严禁将任何 `Metrics` 指标或聚合函数放入 `WHERE` 或 `GROUP BY` 子句"));
+        assertEquals(renderedPrompt.indexOf("【字段命名严格规范】"),
+                renderedPrompt.lastIndexOf("【字段命名严格规范】"));
+        assertEquals(renderedPrompt.indexOf("【过滤条件严格规范】"),
+                renderedPrompt.lastIndexOf("【过滤条件严格规范】"));
+        assertFalse(renderedPrompt.contains("公路隧道里程"));
         assertFalse(renderedPrompt.contains("9.ALWAYS keep the exact original"));
+        assertFalse(renderedPrompt.contains("DO NOT fabricate `WHERE` or `LIKE` filter conditions"));
     }
 
     @Test

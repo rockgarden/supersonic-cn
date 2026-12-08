@@ -12,6 +12,7 @@ import com.tencent.supersonic.chat.server.pojo.ParseContext;
 import com.tencent.supersonic.chat.server.service.ChatManageService;
 import com.tencent.supersonic.chat.server.util.QueryReqConverter;
 import com.tencent.supersonic.common.config.EmbeddingConfig;
+import com.tencent.supersonic.common.jsqlparser.SqlSelectHelper;
 import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.ChatModelConfig;
 import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
@@ -70,6 +71,7 @@ public class NL2SQLParser implements ChatQueryParser {
     private static final Logger keyPipelineLog = LoggerFactory.getLogger("keyPipeline");
 
     public static final String APP_KEY_MULTI_TURN = "REWRITE_MULTI_TURN";
+    static final String REWRITTEN_QUERY_TEXT_PROPERTY = "rewrittenQueryText";
     public static final String APP_KEY_QUERY_DECOMPOSE = QueryNLReq.APP_KEY_QUERY_DECOMPOSE;
     public static final String APP_KEY_QUERY_PLANNER = QueryNLReq.APP_KEY_QUERY_PLANNER;
     /** 拆解必要性前置判定场景：拆解计划前先判定问题是否真的需要多数据集 / 多步拆解 */
@@ -347,7 +349,10 @@ public class NL2SQLParser implements ChatQueryParser {
       IntentDecision.BizStatus responseBizStatus = parseContext.getResponse().getBizStatus();
       boolean hasBizStatus = responseBizStatus != null
               && responseBizStatus != IntentDecision.BizStatus.NONE;
-      if (StringUtils.isNotBlank(parseContext.getDecompositionWarning()) || hasBizStatus) {
+      String rewrittenQueryText = parseContext.getRewrittenQueryText();
+      boolean hasRewrittenQueryText = StringUtils.isNotBlank(rewrittenQueryText);
+      if (StringUtils.isNotBlank(parseContext.getDecompositionWarning())
+              || hasBizStatus || hasRewrittenQueryText) {
           for (SemanticParseInfo parse : parseContext.getResponse().getSelectedParses()) {
               if (parse.getProperties() == null) {
                   parse.setProperties(new HashMap<>());
@@ -361,6 +366,10 @@ public class NL2SQLParser implements ChatQueryParser {
               }
               if (hasBizStatus) {
                   parse.getProperties().put("bizStatus", responseBizStatus.name());
+              }
+              if (hasRewrittenQueryText) {
+                  parse.getProperties().put(REWRITTEN_QUERY_TEXT_PROPERTY,
+                          rewrittenQueryText.trim());
               }
           }
       }
@@ -616,14 +625,16 @@ public class NL2SQLParser implements ChatQueryParser {
         MapResp currentMapResult = chatLayerService.map(queryNLReq); // 优化性能 ,只有满足条件才mapping
 
         Long dataId = lastParseInfo.getDataSetId();
+        String historyQuestion = resolveHistoryQuestion(lastQuery, lastParseInfo);
         String curtMapStr =
                 generateSchemaPrompt(currentMapResult.getMapInfo().getMatchedElements(dataId));
-        String histMapStr = generateSchemaPrompt(lastParseInfo.getElementMatches());
+        String histMapStr =
+                generateHistorySchemaPrompt(lastParseInfo.getElementMatches(), histSQL);
 
         Map<String, Object> variables = new HashMap<>();
         variables.put("current_question", currentMapResult.getQueryText());
         variables.put("current_schema", curtMapStr);
-        variables.put("history_question", lastQuery.getQueryText());
+        variables.put("history_question", historyQuestion);
         variables.put("history_schema", histMapStr);
         variables.put("history_sql", histSQL);
 
@@ -637,17 +648,29 @@ public class NL2SQLParser implements ChatQueryParser {
                 ? null : StringUtils.trim(response.content().text());
         KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "QueryRewrite",
                 currentMapResult.getQueryText(), prompt.text(), response, startTime);
-        PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+        PipelineTrace.attr("lastQuestion", historyQuestion);
         PipelineTrace.attr("originalQuestion", currentMapResult.getQueryText());
         PipelineTrace.attr("rewrittenQuestion", rewrittenQuery);
         boolean unchanged = StringUtils.isBlank(rewrittenQuery)
                 || StringUtils.equals(rewrittenQuery, StringUtils.trim(currentMapResult.getQueryText()));
+        boolean historyEcho = !unchanged && isDegenerateHistoryEcho(
+                rewrittenQuery, currentMapResult.getQueryText(),
+                historyQuestion, lastQuery.getQueryText());
+        if (historyEcho) {
+            PipelineTrace.attr("rewriteRejectedReason", "DEGENERATE_HISTORY_ECHO");
+            PipelineTrace.summary("改写结果退化为复读历史问题，已拦截并保留原问题");
+            log.warn("REWRITE_MULTI_TURN rejected degenerate history echo: "
+                            + "original={}, rewritten={}, history={}",
+                    currentMapResult.getQueryText(), rewrittenQuery, historyQuestion);
+            return;
+        }
         PipelineTrace.summary(unchanged
                 ? "改写后与原问题一致（保留原问题）" : "已改写: " + rewrittenQuery);
         if (!unchanged) {
+            parseContext.setRewrittenQueryText(rewrittenQuery);
             queryNLReq.setQueryText(rewrittenQuery);
         }
-        log.info("Last Query: {} Current Query: {}, Rewritten Query: {}", lastQuery.getQueryText(),
+        log.info("Last Query: {} Current Query: {}, Rewritten Query: {}", historyQuestion,
                 currentMapResult.getQueryText(), rewrittenQuery);
     }
 
@@ -769,15 +792,17 @@ public class NL2SQLParser implements ChatQueryParser {
                     rewriteReq.getDataSetIds());
             List<SchemaElementMatch> matchedElements = resolveCurrentRewriteMatches(
                     currentMapResult, lastParseInfo.getDataSetId());
+            String histSQL = lastParseInfo.getSqlInfo().getCorrectedS2SQL();
+            String historyQuestion = resolveHistoryQuestion(lastQuery, lastParseInfo);
             String currMapStr = generateSchemaPrompt(matchedElements);
-            String histMapStr = generateSchemaPrompt(lastParseInfo.getElementMatches());
+            String histMapStr =
+                    generateHistorySchemaPrompt(lastParseInfo.getElementMatches(), histSQL);
             Map<String, Object> variables = new HashMap<>();
             variables.put("current_question", currentMapResult.getQueryText());
             variables.put("current_schema", currMapStr);
-            variables.put("history_question", lastQuery.getQueryText());
+            variables.put("history_question", historyQuestion);
             variables.put("history_schema", histMapStr);
-            variables.put("history_sql",
-                    lastParseInfo.getSqlInfo().getCorrectedS2SQL());
+            variables.put("history_sql", histSQL);
             Prompt prompt = PromptRegistry.getInstance()
                     .render(APP_KEY_MULTI_TURN, null, chatApp.getPrompt(), variables)
                     .toLangChainPrompt();
@@ -789,14 +814,23 @@ public class NL2SQLParser implements ChatQueryParser {
                     ? null : StringUtils.trim(response.content().text());
             KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "QueryRewrite",
                     currentMapResult.getQueryText(), prompt.text(), rewrittenQuery, startTime);
-            PipelineTrace.attr("lastQuestion", lastQuery.getQueryText());
+            PipelineTrace.attr("lastQuestion", historyQuestion);
             PipelineTrace.attr("originalQuestion", original);
             PipelineTrace.attr("rewrittenQuestion", rewrittenQuery);
             if (StringUtils.isNotBlank(rewrittenQuery)
                     && !StringUtils.equals(rewrittenQuery, StringUtils.trim(original))) {
+                if (isDegenerateHistoryEcho(rewrittenQuery, original,
+                        historyQuestion, lastQuery.getQueryText())) {
+                    PipelineTrace.attr("rewriteRejectedReason", "DEGENERATE_HISTORY_ECHO");
+                    PipelineTrace.summary("改写结果退化为复读历史问题，已拦截并保留原问题");
+                    log.warn("REWRITE_MULTI_TURN rejected degenerate history echo: "
+                                    + "original={}, rewritten={}, history={}",
+                            original, rewrittenQuery, historyQuestion);
+                    return null;
+                }
                 PipelineTrace.summary("已改写: " + rewrittenQuery);
                 log.info("Last Query: {} Current Query: {}, Rewritten Query: {}",
-                        lastQuery.getQueryText(), currentMapResult.getQueryText(),
+                        historyQuestion, currentMapResult.getQueryText(),
                         rewrittenQuery);
                 return rewrittenQuery;
             }
@@ -1544,18 +1578,150 @@ public class NL2SQLParser implements ChatQueryParser {
         return copy;
     }
 
-    private String generateSchemaPrompt(List<SchemaElementMatch> elementMatches) {
-        List<String> metrics = new ArrayList<>();
-        List<String> dimensions = new ArrayList<>();
-        List<String> values = new ArrayList<>();
+    static boolean isDegenerateHistoryEcho(String rewrittenQuery, String originalQuestion,
+            String historyQuestion, String rawLastQuestion) {
+        String normRewritten = normalizeQuestionForComparison(rewrittenQuery);
+        if (StringUtils.isBlank(normRewritten)) {
+            return false;
+        }
+        String normOriginal = normalizeQuestionForComparison(originalQuestion);
+        if (StringUtils.equals(normRewritten, normOriginal)) {
+            return false;
+        }
+        String normHistory = normalizeQuestionForComparison(historyQuestion);
+        String normRawLast = normalizeQuestionForComparison(rawLastQuestion);
+        return (StringUtils.isNotBlank(normHistory) && StringUtils.equals(normRewritten, normHistory))
+                || (StringUtils.isNotBlank(normRawLast) && StringUtils.equals(normRewritten, normRawLast));
+    }
 
+    private static String normalizeQuestionForComparison(String text) {
+        if (StringUtils.isBlank(text)) {
+            return "";
+        }
+        String normalized = text.trim().replaceAll("\\s+", " ");
+        normalized = normalized.replaceAll("[\\s?？!！.。;；,，]+$", "");
+        return normalized.toLowerCase(Locale.ROOT);
+    }
+
+    static String resolveHistoryQuestion(QueryResp lastQuery, SemanticParseInfo lastParseInfo) {
+        if (lastParseInfo != null && lastParseInfo.getProperties() != null) {
+            Object rewritten = lastParseInfo.getProperties().get(REWRITTEN_QUERY_TEXT_PROPERTY);
+            if (rewritten instanceof String && StringUtils.isNotBlank((String) rewritten)) {
+                return ((String) rewritten).trim();
+            }
+            String exemplarQuestion = extractExemplarQuestion(
+                    lastParseInfo.getProperties().get(Text2SQLExemplar.PROPERTY_KEY));
+            if (StringUtils.isNotBlank(exemplarQuestion)) {
+                return exemplarQuestion.trim();
+            }
+        }
+        return lastQuery == null ? "" : StringUtils.defaultString(lastQuery.getQueryText());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static String extractExemplarQuestion(Object exemplarObj) {
+        if (exemplarObj instanceof Text2SQLExemplar) {
+            return ((Text2SQLExemplar) exemplarObj).getQuestion();
+        }
+        if (exemplarObj instanceof Map) {
+            Object question = ((Map<String, Object>) exemplarObj).get("question");
+            return question == null ? null : String.valueOf(question);
+        }
+        return null;
+    }
+
+    static String generateHistorySchemaPrompt(List<SchemaElementMatch> elementMatches,
+            String histSQL) {
+        if (CollectionUtils.isEmpty(elementMatches) || StringUtils.isBlank(histSQL)) {
+            return generateSchemaPrompt(elementMatches);
+        }
+        Set<String> sqlFieldsLower = extractNormalizedSqlFieldsLower(histSQL);
+        if (sqlFieldsLower.isEmpty()) {
+            return generateSchemaPrompt(elementMatches);
+        }
+        List<SchemaElementMatch> filtered = new ArrayList<>();
         for (SchemaElementMatch match : elementMatches) {
-            if (match.getElement().getType().equals(SchemaElementType.METRIC)) {
-                metrics.add(match.getWord());
-            } else if (match.getElement().getType().equals(SchemaElementType.DIMENSION)) {
-                dimensions.add(match.getWord());
-            } else if (match.getElement().getType().equals(SchemaElementType.VALUE)) {
-                values.add(match.getWord());
+            if (match == null || match.getElement() == null
+                    || match.getElement().getType() == null) {
+                continue;
+            }
+            SchemaElementType type = match.getElement().getType();
+            if (SchemaElementType.METRIC.equals(type) || SchemaElementType.DIMENSION.equals(type)) {
+                if (matchesSqlField(match, sqlFieldsLower)) {
+                    filtered.add(match);
+                }
+            } else if (SchemaElementType.VALUE.equals(type)) {
+                if (matchesSqlField(match, sqlFieldsLower)
+                        || (StringUtils.isNotBlank(match.getWord())
+                                && StringUtils.containsIgnoreCase(histSQL, match.getWord()))) {
+                    filtered.add(match);
+                }
+            }
+        }
+        if (filtered.isEmpty()) {
+            return generateSchemaPrompt(elementMatches);
+        }
+        return generateSchemaPrompt(filtered);
+    }
+
+    private static Set<String> extractNormalizedSqlFieldsLower(String sql) {
+        try {
+            List<String> fields = SqlSelectHelper.getAllSelectFields(sql);
+            if (CollectionUtils.isEmpty(fields)) {
+                return Collections.emptySet();
+            }
+            Set<String> normalized = new HashSet<>();
+            for (String field : fields) {
+                String clean = SqlSelectHelper.normalizeIdentifier(StringUtils.trim(field));
+                if (StringUtils.isNotBlank(clean)) {
+                    normalized.add(clean.toLowerCase(Locale.ROOT));
+                }
+            }
+            return normalized;
+        } catch (Exception e) {
+            log.debug("Failed to extract fields from history SQL for schema filtering: {}",
+                    e.getMessage());
+            return Collections.emptySet();
+        }
+    }
+
+    private static boolean matchesSqlField(SchemaElementMatch match, Set<String> sqlFieldsLower) {
+        if (match == null || match.getElement() == null) {
+            return false;
+        }
+        return containsFieldLower(sqlFieldsLower, match.getWord())
+                || containsFieldLower(sqlFieldsLower, match.getElement().getName())
+                || containsFieldLower(sqlFieldsLower, match.getElement().getBizName());
+    }
+
+    private static boolean containsFieldLower(Set<String> sqlFieldsLower, String candidate) {
+        if (StringUtils.isBlank(candidate)) {
+            return false;
+        }
+        String normalized = SqlSelectHelper.normalizeIdentifier(candidate.trim());
+        return StringUtils.isNotBlank(normalized)
+                && sqlFieldsLower.contains(normalized.toLowerCase(Locale.ROOT));
+    }
+
+    static String generateSchemaPrompt(List<SchemaElementMatch> elementMatches) {
+        Set<String> metrics = new LinkedHashSet<>();
+        Set<String> dimensions = new LinkedHashSet<>();
+        Set<String> values = new LinkedHashSet<>();
+
+        if (CollectionUtils.isNotEmpty(elementMatches)) {
+            for (SchemaElementMatch match : elementMatches) {
+                if (match == null || match.getElement() == null
+                        || match.getElement().getType() == null
+                        || StringUtils.isBlank(match.getWord())) {
+                    continue;
+                }
+                if (SchemaElementType.METRIC.equals(match.getElement().getType())) {
+                    metrics.add(match.getWord());
+                } else if (SchemaElementType.DIMENSION.equals(match.getElement().getType())) {
+                    dimensions.add(match.getWord());
+                } else if (SchemaElementType.VALUE.equals(match.getElement().getType())) {
+                    values.add(match.getWord());
+                }
             }
         }
 

@@ -6,7 +6,7 @@ module: CHAT
 scope: AGENT_OVERRIDABLE
 defaultEnable: true
 profile: default
-revision: 1
+revision: 2
 variables:
   required: [exemplar, question, schema, information]
   optional: []
@@ -31,6 +31,7 @@ outputContract:
 6. 通过 `AS` 声明的列别名用下划线分隔，并与用户提问语言保持一致。
 7. 【字段命名严格规范】：SQL 中的表名、指标和维度列名必须严格使用 `Schema` 中 `<` 紧跟的原始标准名称（例如 `<访问次数 ALIAS '...'>` 中只能使用 `` `访问次数` ``），严禁将中文字段名或表名翻译、改写为英文，严禁使用 `ALIAS` 别名作为 SQL 列名，所有中文或非 ASCII 表名与列名必须使用反引号包裹（如 `` `数据日期` ``、`` `访问次数` ``）。
 8. 【过滤条件严格规范】：若问题中的主体词就是当前数据表（`Table` / `TableDescription`）本身的名称或统计主题，说明整张表已对应该主体，严禁将其作为维度列的 `=` 或 `LIKE` 过滤条件；严禁为未在 `Values` 中出现的维度值凭空编造过滤条件。
+9. 【指标与聚合严格规范】：`Metrics` 是语义层预定义聚合指标（物理执行时会自动展开为 `SUM`、`COUNT(DISTINCT ...)` 等聚合公式），**严禁将任何 `Metrics` 指标或聚合函数放入 `WHERE` 或 `GROUP BY` 子句**；`GROUP BY` 中只能放维度列。若问题要求按指标数值筛选分组结果（如“收入超过250亿的公司”），必须对维度列做 `GROUP BY` 并在 `HAVING` 中过滤指标。
 
 # 示例
 {{exemplar}}

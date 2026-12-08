@@ -859,6 +859,7 @@ public class SqlReplaceHelper {
                 Table table = SqlSelectHelper.getTable(plainSelect.getFromItem());
                 if (table.getName().equals(tableName)) {
                     replacePlainSelectByExpr(plainSelect, replace);
+                    removeAggregatedMetricsFromGroupBy(plainSelect, replace);
                     if (SqlSelectHelper.hasAggregateFunction(plainSelect)) {
                         SqlSelectHelper.addMissingGroupby(plainSelect);
                     }
@@ -866,6 +867,45 @@ public class SqlReplaceHelper {
             }
         }
         return selectStatement.toString();
+    }
+
+    private static void removeAggregatedMetricsFromGroupBy(PlainSelect plainSelect,
+            Map<String, String> replace) {
+        if (Objects.isNull(plainSelect) || CollectionUtils.isEmpty(replace)) {
+            return;
+        }
+        GroupByElement groupByElement = plainSelect.getGroupBy();
+        if (Objects.isNull(groupByElement)
+                || Objects.isNull(groupByElement.getGroupByExpressionList())
+                || CollectionUtils.isEmpty(
+                        groupByElement.getGroupByExpressionList().getExpressions())) {
+            return;
+        }
+        Set<String> aggregatedMetricKeys = new HashSet<>();
+        for (Map.Entry<String, String> entry : replace.entrySet()) {
+            if (StringUtils.isNotBlank(entry.getKey())
+                    && StringUtils.isNotBlank(entry.getValue())
+                    && !SqlSelectFunctionHelper.getAggregateFunctions(entry.getValue()).isEmpty()) {
+                aggregatedMetricKeys.add(
+                        SqlSelectHelper.normalizeIdentifier(entry.getKey()).toLowerCase());
+            }
+        }
+        if (aggregatedMetricKeys.isEmpty()) {
+            return;
+        }
+        ExpressionList<?> groupByExpressionList = groupByElement.getGroupByExpressionList();
+        groupByExpressionList.getExpressions().removeIf(expression -> {
+            if (expression instanceof Column) {
+                Column column = (Column) expression;
+                String normalized = SqlSelectHelper.normalizeIdentifier(column.getColumnName());
+                return StringUtils.isNotBlank(normalized)
+                        && aggregatedMetricKeys.contains(normalized.toLowerCase());
+            }
+            return false;
+        });
+        if (CollectionUtils.isEmpty(groupByExpressionList.getExpressions())) {
+            plainSelect.setGroupByElement(null);
+        }
     }
 
     public static void replaceSqlByPositions(Select select) {
