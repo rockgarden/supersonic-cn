@@ -14,6 +14,7 @@ public class ExecuteContext {
     private SemanticParseInfo parseInfo;
     private SemanticParseInfo previousChatContextParseInfo;
     private Boolean isLimit = true;
+    private int resultCorrectionRounds = 0;
 
     public ExecuteContext(ChatExecuteReq request) {
         this.request = request;

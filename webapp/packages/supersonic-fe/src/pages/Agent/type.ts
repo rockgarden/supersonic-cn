@@ -81,6 +81,7 @@ export type ChatAppConfigItem = {
   prompt: string;
   enable: boolean;
   intercept?: boolean;
+  resultCorrectionEnabled?: boolean | null;
   chatModelId: number;
   temperature?: number | null;
   selfConsistencyNumber?: number | null;

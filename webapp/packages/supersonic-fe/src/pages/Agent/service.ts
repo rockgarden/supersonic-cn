@@ -77,6 +77,7 @@ export type ChatAppVersion = AgentVersion & {
   chatModelId?: number;
   enable?: boolean;
   intercept?: boolean;
+  resultCorrectionEnabled?: boolean | null;
   temperature?: number | null;
   selfConsistencyNumber?: number | null;
 };
@@ -95,6 +96,7 @@ export function saveChatAppDraft(data: {
   chatModelId?: number;
   enable?: boolean;
   intercept?: boolean;
+  resultCorrectionEnabled?: boolean | null;
   temperature?: number | null;
   selfConsistencyNumber?: number | null;
 }) {

@@ -524,6 +524,7 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
     chat_model_id bigint,
     enable boolean,
     intercept boolean,
+    result_correction_enabled boolean,
     temperature double precision,
     self_consistency_number integer,
     created_by varchar(64),
@@ -533,6 +534,7 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
 );
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS temperature double precision;
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS self_consistency_number integer;
+ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS result_correction_enabled boolean;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_chat_app_active
     ON s2_chat_app_config (agent_id, app_key) WHERE status = 'active';
 

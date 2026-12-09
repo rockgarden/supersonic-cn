@@ -8,6 +8,7 @@ import com.tencent.supersonic.chat.api.pojo.request.ChatExecuteReq;
 import com.tencent.supersonic.chat.api.pojo.request.ChatMemoryUpdateReq;
 import com.tencent.supersonic.chat.api.pojo.response.QueryResult;
 import com.tencent.supersonic.chat.server.agent.Agent;
+import com.tencent.supersonic.chat.server.config.ExecuteCorrectionConfig;
 import com.tencent.supersonic.chat.server.persistence.dataobject.ChatQueryDO;
 import com.tencent.supersonic.chat.server.persistence.repository.ChatQueryRepository;
 import com.tencent.supersonic.chat.server.pojo.ChatContext;
@@ -20,10 +21,15 @@ import com.tencent.supersonic.common.pojo.ChatApp;
 import com.tencent.supersonic.common.pojo.QueryColumn;
 import com.tencent.supersonic.common.pojo.Text2SQLExemplar;
 import com.tencent.supersonic.common.pojo.User;
+import com.tencent.supersonic.headless.api.pojo.AggregateInfo;
+import com.tencent.supersonic.headless.api.pojo.DataSetSchema;
 import com.tencent.supersonic.headless.api.pojo.SchemaElement;
 import com.tencent.supersonic.headless.api.pojo.SemanticParseInfo;
 import com.tencent.supersonic.headless.api.pojo.SqlInfo;
+import com.tencent.supersonic.headless.api.pojo.request.QuerySqlReq;
 import com.tencent.supersonic.headless.api.pojo.response.QueryState;
+import com.tencent.supersonic.headless.api.pojo.response.SemanticQueryResp;
+import com.tencent.supersonic.headless.server.facade.service.SemanticLayerService;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.StreamingResponseHandler;
@@ -145,6 +151,8 @@ class DataInterpretProcessorTest {
         assertTrue(hints.contains("30 of 35"));
         assertTrue(hints.contains("LIMIT (35)"));
         assertTrue(hints.contains("All values are NULL for column(s): 总利润"));
+        assertTrue(hints.contains("do NOT report NULL as 0"));
+        assertTrue(hints.contains("STATUS: WARNING"));
     }
 
     @Test
@@ -379,6 +387,120 @@ class DataInterpretProcessorTest {
         assertTrue(hints.contains("Do NOT emit a WARNING"));
     }
 
+    @Test
+    void syncMismatchAdoptedAfterSecondaryPassClearsAggregateAndSkipsProtection() throws Exception {
+        ChatLanguageModel interpretModel = mock(ChatLanguageModel.class);
+        when(interpretModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from(
+                        "STATUS: MISMATCH\nRELEVANCE: LOW\n"
+                                + "WARNING: 缺少2025年时间过滤条件\nSUMMARY:\n返回了全历史数据。")))
+                .thenReturn(Response.from(AiMessage.from(
+                        "STATUS: PASS\nRELEVANCE: HIGH\nWARNING: NONE\nSUMMARY:\n2025年销售额为800元。")));
+
+        ChatLanguageModel correctionModel = mock(ChatLanguageModel.class);
+        when(correctionModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from(
+                        "SELECT SUM(sales) FROM sales WHERE year = 2025")));
+
+        SemanticLayerService semanticLayer = mock(SemanticLayerService.class);
+        SemanticQueryResp retriedResp = new SemanticQueryResp();
+        retriedResp.setSql("SELECT SUM(amt) FROM dw_sales WHERE yr = 2025");
+        retriedResp.setColumns(Collections.singletonList(buildColumn("销售额", "sales", "元", "NUMBER")));
+        retriedResp.setResultList(Collections.singletonList(Collections.singletonMap("sales", 800)));
+        when(semanticLayer.queryByReq(any(QuerySqlReq.class), any(User.class)))
+                .thenReturn(retriedResp);
+
+        MemoryService memoryService = mock(MemoryService.class);
+        ChatContextService chatContextService = mock(ChatContextService.class);
+        when(chatContextService.getOrCreateContext(10)).thenReturn(new ChatContext());
+
+        ExecutionFeedbackCorrectorTest.StubExecuteCorrectionConfig config =
+                new ExecutionFeedbackCorrectorTest.StubExecuteCorrectionConfig(
+                        ExecuteCorrectionConfig.MODE_ON, 1, "EXECUTION_ERROR,EMPTY_RESULT", true);
+        ExecutionFeedbackCorrector corrector =
+                new ExecutionFeedbackCorrectorTest.TestableExecutionFeedbackCorrector(
+                        config, correctionModel, semanticLayer, null,
+                        chatContextService, memoryService);
+
+        TestableDataInterpretProcessor processor = new TestableDataInterpretProcessor(
+                interpretModel, null, memoryService, chatContextService, null, corrector);
+
+        ExecuteContext ctx = buildExecuteContext(501L, 10, "2025年销售额是多少？",
+                "SELECT SUM(sales) FROM sales",
+                Collections.singletonList(buildColumn("销售额", "sales", "元", "NUMBER")),
+                Collections.singletonList(Collections.singletonMap("sales", 99999)), false);
+        ctx.getParseInfo().getDataSet().setName("sales");
+        ctx.getResponse().setAggregateInfo(new AggregateInfo());
+
+        processor.process(ctx);
+
+        assertEquals(DataInterpretHelper.STATUS_PASS, ctx.getResponse().getInterpretStatus());
+        assertEquals("2025年销售额为800元。", ctx.getResponse().getTextSummary());
+        assertNull(ctx.getResponse().getAggregateInfo());
+        assertEquals(800, ctx.getResponse().getQueryResults().get(0).get("sales"));
+        assertTrue(processor.unitCompletionReapplied);
+        // MISMATCH protection must NOT disable memory when healed
+        verify(memoryService, never()).updateMemory(
+                org.mockito.ArgumentMatchers.argThat(req -> req.getStatus() == MemoryStatus.DISABLED),
+                any(User.class));
+    }
+
+    @Test
+    void syncMismatchRejectedWhenSecondaryVerifyStillMismatchRunsProtection() throws Exception {
+        ChatLanguageModel interpretModel = mock(ChatLanguageModel.class);
+        when(interpretModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from(
+                        "STATUS: MISMATCH\nRELEVANCE: LOW\n"
+                                + "WARNING: 缺少时间过滤\nSUMMARY:\n原结果不匹配。")))
+                .thenReturn(Response.from(AiMessage.from(
+                        "STATUS: MISMATCH\nRELEVANCE: PARTIAL\n"
+                                + "WARNING: 依然缺少维度\nSUMMARY:\n新结果仍不匹配。")));
+
+        ChatLanguageModel correctionModel = mock(ChatLanguageModel.class);
+        when(correctionModel.generate(any(ChatMessage[].class)))
+                .thenReturn(Response.from(AiMessage.from(
+                        "SELECT SUM(sales) FROM sales WHERE year = 2025")));
+
+        SemanticLayerService semanticLayer = mock(SemanticLayerService.class);
+        SemanticQueryResp retriedResp = new SemanticQueryResp();
+        retriedResp.setSql("SELECT SUM(amt) FROM dw_sales WHERE yr = 2025");
+        retriedResp.setColumns(Collections.singletonList(buildColumn("销售额", "sales", "元", "NUMBER")));
+        retriedResp.setResultList(Collections.singletonList(Collections.singletonMap("sales", 800)));
+        when(semanticLayer.queryByReq(any(QuerySqlReq.class), any(User.class)))
+                .thenReturn(retriedResp);
+
+        MemoryService memoryService = mock(MemoryService.class);
+        ChatMemory mem = ChatMemory.builder().id(88L).queryId(502L).build();
+        when(memoryService.getMemories(any())).thenReturn(Collections.singletonList(mem));
+
+        ExecutionFeedbackCorrectorTest.StubExecuteCorrectionConfig config =
+                new ExecutionFeedbackCorrectorTest.StubExecuteCorrectionConfig(
+                        ExecuteCorrectionConfig.MODE_ON, 1, "EXECUTION_ERROR,EMPTY_RESULT", true);
+        ExecutionFeedbackCorrector corrector =
+                new ExecutionFeedbackCorrectorTest.TestableExecutionFeedbackCorrector(
+                        config, correctionModel, semanticLayer, null, null, memoryService);
+
+        TestableDataInterpretProcessor processor = new TestableDataInterpretProcessor(
+                interpretModel, null, memoryService, null, null, corrector);
+
+        ExecuteContext ctx = buildExecuteContext(502L, 10, "2025年各部门销售额",
+                "SELECT SUM(sales) FROM sales",
+                Collections.singletonList(buildColumn("销售额", "sales", "元", "NUMBER")),
+                Collections.singletonList(Collections.singletonMap("sales", 99999)), false);
+        ctx.getParseInfo().getDataSet().setName("sales");
+
+        processor.process(ctx);
+
+        // Kept original result and ran MISMATCH protection
+        assertEquals(DataInterpretHelper.STATUS_MISMATCH, ctx.getResponse().getInterpretStatus());
+        assertEquals(99999, ctx.getResponse().getQueryResults().get(0).get("sales"));
+        assertFalse(processor.unitCompletionReapplied);
+        ArgumentCaptor<ChatMemoryUpdateReq> cap = ArgumentCaptor.forClass(ChatMemoryUpdateReq.class);
+        verify(memoryService).updateMemory(cap.capture(), any(User.class));
+        assertEquals(MemoryStatus.DISABLED, cap.getValue().getStatus());
+        assertEquals(MemoryReviewResult.NEGATIVE, cap.getValue().getLlmReviewRet());
+    }
+
     private static ExecuteContext buildExecuteContext(Long queryId, Integer chatId,
             String queryText, String sql, List<QueryColumn> columns,
             List<Map<String, Object>> rows, boolean streaming) {
@@ -433,17 +555,30 @@ class DataInterpretProcessorTest {
         private final MemoryService memoryService;
         private final ChatContextService chatContextService;
         private final ChatQueryRepository chatQueryRepository;
+        private final ExecutionFeedbackCorrector executionFeedbackCorrector;
+        boolean unitCompletionReapplied = false;
 
         TestableDataInterpretProcessor(ChatLanguageModel chatModel,
                 StreamingChatLanguageModel streamingModel,
                 MemoryService memoryService,
                 ChatContextService chatContextService,
                 ChatQueryRepository chatQueryRepository) {
+            this(chatModel, streamingModel, memoryService, chatContextService,
+                    chatQueryRepository, null);
+        }
+
+        TestableDataInterpretProcessor(ChatLanguageModel chatModel,
+                StreamingChatLanguageModel streamingModel,
+                MemoryService memoryService,
+                ChatContextService chatContextService,
+                ChatQueryRepository chatQueryRepository,
+                ExecutionFeedbackCorrector executionFeedbackCorrector) {
             this.chatModel = chatModel;
             this.streamingModel = streamingModel;
             this.memoryService = memoryService;
             this.chatContextService = chatContextService;
             this.chatQueryRepository = chatQueryRepository;
+            this.executionFeedbackCorrector = executionFeedbackCorrector;
         }
 
         @Override
@@ -469,6 +604,16 @@ class DataInterpretProcessorTest {
         @Override
         protected ChatQueryRepository resolveChatQueryRepository() {
             return chatQueryRepository;
+        }
+
+        @Override
+        protected ExecutionFeedbackCorrector resolveExecutionFeedbackCorrector() {
+            return executionFeedbackCorrector;
+        }
+
+        @Override
+        protected void reapplyUnitCompletion(QueryResult queryResult, Agent agent) {
+            unitCompletionReapplied = true;
         }
     }
 }

@@ -1609,6 +1609,17 @@ class QueryPlanner {
             boolean appendedUnsupported = partialUnsupportedIntent
                     && parser.appendUnsupportedSubQuestions(subQuestions, parseContext.getIntentResult());
 
+            if (!appendedUnsupported && candidates.size() == 1 && subQuestions.size() == 1
+                    && subQuestions.get(0).getDependsOn() == null
+                    && StringUtils.isBlank(subQuestions.get(0).getCannotAnswerReason())) {
+                LOGGER.info("QUERY_DECOMPOSE collapsed single-dataset single-subquestion back to "
+                        + "SINGLE_STEP (dataSetId={})", candidates.get(0).getDataSetId());
+                parseContext.setSingleStep(true);
+                parseContext.getResponse().setDecompositionUncertain(false);
+                parseContext.setDecompositionWarning(null);
+                return false;
+            }
+
             boolean parsed = parser.prepareOrParseSubQuestions(parseContext, queryNLReq,
                     subQuestions, chatLayerService);
             if (parsed) {

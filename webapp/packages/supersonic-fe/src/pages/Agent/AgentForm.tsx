@@ -561,6 +561,8 @@ const AgentForm: React.FC<Props> = ({
         chatModelId: config.chatModelId,
         enable: config.enable,
         intercept: config.intercept,
+        resultCorrectionEnabled:
+          config.resultCorrectionEnabled === undefined ? null : config.resultCorrectionEnabled,
         temperature:
           config.temperature === undefined || config.temperature === null
             ? null
@@ -645,6 +647,7 @@ const AgentForm: React.FC<Props> = ({
           chatModelId: version.chatModelId,
           enable: version.enable,
           intercept: version.intercept,
+          resultCorrectionEnabled: version.resultCorrectionEnabled ?? null,
           temperature: version.temperature ?? null,
           selfConsistencyNumber: version.selfConsistencyNumber ?? null,
         },
@@ -660,6 +663,7 @@ const AgentForm: React.FC<Props> = ({
           chatModelId: version.chatModelId,
           enable: version.enable,
           intercept: version.intercept,
+          resultCorrectionEnabled: version.resultCorrectionEnabled ?? null,
           temperature: version.temperature ?? null,
           selfConsistencyNumber: version.selfConsistencyNumber ?? null,
         },
@@ -1092,6 +1096,32 @@ const AgentForm: React.FC<Props> = ({
                         tooltip="开启后直接拦截非数据查询或超出数据范围的问题；若同时开启「闲聊与能力引导」，非数据查询及能力/数据范围咨询将交由其回复。未设置时按旧意图场景和全局参数回退。"
                       >
                         <Switch />
+                      </FormItem>
+                    )}
+                    {item.value === 'DATA_INTERPRETER' && (
+                      <FormItem
+                        name={['chatAppConfig', item.value, 'resultCorrectionEnabled']}
+                        label="执行结果异常自动修正"
+                        getValueProps={(value) => ({
+                          value:
+                            value === true
+                              ? 'ENABLED'
+                              : value === false
+                              ? 'DISABLED'
+                              : 'FOLLOW_GLOBAL',
+                        })}
+                        getValueFromEvent={(val) =>
+                          val === 'ENABLED' ? true : val === 'DISABLED' ? false : null
+                        }
+                        tooltip="与「系统设置 → 查询执行配置 → 运行模式」三态联动：系统为 OFF 时全局熔断关闭；系统为 AGENT_OPT_IN 时仅此处选「开启」的助理生效（单助理灰度）；系统为 ON 时默认开启，选「关闭」可单独禁用本助理。"
+                      >
+                        <Select
+                          options={[
+                            { label: '跟随全局设置（默认）', value: 'FOLLOW_GLOBAL' },
+                            { label: '开启（支持单助理灰度）', value: 'ENABLED' },
+                            { label: '关闭（禁用本助理自动修正）', value: 'DISABLED' },
+                          ]}
+                        />
                       </FormItem>
                     )}
                     {item.value === 'QUERY_PLANNER' && (
