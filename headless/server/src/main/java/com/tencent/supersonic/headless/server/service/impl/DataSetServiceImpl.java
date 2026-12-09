@@ -17,10 +17,12 @@ import com.tencent.supersonic.headless.api.pojo.DataSetModelConfig;
 import com.tencent.supersonic.headless.api.pojo.MetaFilter;
 import com.tencent.supersonic.headless.api.pojo.QueryConfig;
 import com.tencent.supersonic.headless.api.pojo.request.*;
+import com.tencent.supersonic.headless.api.pojo.response.DataSetAuthResp;
 import com.tencent.supersonic.headless.api.pojo.response.DataSetResp;
 import com.tencent.supersonic.headless.api.pojo.response.DimensionResp;
 import com.tencent.supersonic.headless.api.pojo.response.DomainResp;
 import com.tencent.supersonic.headless.api.pojo.response.MetricResp;
+import com.tencent.supersonic.headless.api.pojo.response.ModelResp;
 import com.tencent.supersonic.headless.server.persistence.dataobject.DataSetDO;
 import com.tencent.supersonic.headless.server.persistence.mapper.DataSetDOMapper;
 import com.tencent.supersonic.headless.server.service.*;
@@ -44,6 +46,10 @@ public class DataSetServiceImpl extends ServiceImpl<DataSetDOMapper, DataSetDO>
 
     @Autowired
     private DomainService domainService;
+
+    @Lazy
+    @Autowired
+    private ModelService modelService;
 
     @Lazy
     @Autowired
@@ -277,6 +283,46 @@ public class DataSetServiceImpl extends ServiceImpl<DataSetDOMapper, DataSetDO>
         return dataSetRespSet.stream().sorted(Comparator.comparingLong(DataSetResp::getId))
                 .collect(Collectors.toList());
     }
+
+    @Override
+    public List<DataSetAuthResp> getMyDataList(User user) {
+        List<DataSetResp> dataSetResps = getDataSetList(new MetaFilter());
+        // 用户可见的模型集合（含主题域继承，与查询校验 checkModelVisible 同源）
+        Set<Long> visibleModelIds = modelService
+                .getModelListWithAuth(user, null, AuthType.VIEWER).stream()
+                .map(ModelResp::getId).collect(Collectors.toSet());
+        Map<Long, String> domainNameMap = domainService.getDomainList().stream()
+                .collect(Collectors.toMap(DomainResp::getId, DomainResp::getName,
+                        (v1, v2) -> v1));
+        return dataSetResps.stream().map(dataSetResp -> {
+            DataSetAuthResp authResp = new DataSetAuthResp();
+            BeanMapper.mapper(dataSetResp, authResp);
+            authResp.setDomainName(domainNameMap.get(dataSetResp.getDomainId()));
+            authResp.setAdminPermission(checkAdminPermission(user, dataSetResp));
+            authResp.setAuthorized(isAuthorized(dataSetResp, visibleModelIds, user));
+            return authResp;
+        }).sorted(Comparator.comparing(DataSetAuthResp::getDomainName,
+                Comparator.nullsLast(String::compareTo))
+                .thenComparingLong(DataSetAuthResp::getId))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 数据集可查询判定：所有关联模型均对用户可见。
+     * 与 S2DataPermissionAspect.checkModelVisible 的授权口径保持一致；
+     * 空模型(无关联模型)数据集不可查询，视为未授权。
+     */
+    private boolean isAuthorized(DataSetResp dataSetResp, Set<Long> visibleModelIds, User user) {
+        if (user.isSuperAdmin()) {
+            return true;
+        }
+        List<Long> modelIds = dataSetResp.getAllModels();
+        if (CollectionUtils.isEmpty(modelIds)) {
+            return false;
+        }
+        return visibleModelIds.containsAll(modelIds);
+    }
+
 
     private List<DataSetResp> getDataSetFilterByAuth(List<DataSetResp> dataSetResps, User user) {
         return dataSetResps.stream().filter(dataSetResp -> checkAdminPermission(user, dataSetResp))

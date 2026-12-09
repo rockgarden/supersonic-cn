@@ -1,17 +1,25 @@
 package com.tencent.supersonic.headless.server.service;
 
+import com.alibaba.fastjson2.JSONObject;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.tencent.supersonic.common.pojo.User;
+import com.tencent.supersonic.common.pojo.enums.AuthType;
+import com.tencent.supersonic.headless.api.pojo.response.DataSetAuthResp;
 import com.tencent.supersonic.headless.api.pojo.response.DataSetResp;
+import com.tencent.supersonic.headless.api.pojo.response.DomainResp;
+import com.tencent.supersonic.headless.api.pojo.response.ModelResp;
 import com.tencent.supersonic.headless.server.persistence.dataobject.DataSetDO;
 import com.tencent.supersonic.headless.server.persistence.mapper.DataSetDOMapper;
 import com.tencent.supersonic.headless.server.service.impl.DataSetServiceImpl;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -111,5 +119,181 @@ class DataSetServiceImplTest {
         List<DataSetResp> result =
                 spyService(mapper).getDataSetList(10L, Arrays.asList(1, 2), "不存在的关键字");
         Assertions.assertTrue(result.isEmpty());
+    }
+
+    // ---------- getMyDataList（我的数据） ----------
+
+    private DataSetServiceImpl spyService(DataSetDOMapper mapper, ModelService modelService,
+            DomainService domainService) {
+        DataSetServiceImpl service = spyService(mapper);
+        ReflectionTestUtils.setField(service, "modelService", modelService);
+        ReflectionTestUtils.setField(service, "domainService", domainService);
+        return service;
+    }
+
+    private static DataSetDO dataSetWithModels(Long id, String name, Long domainId,
+            String createdBy, Long... modelIds) {
+        DataSetDO d = dataSet(id, name, name, 1);
+        d.setDomainId(domainId);
+        d.setCreatedBy(createdBy);
+        JSONObject detail = new JSONObject();
+        List<JSONObject> configs = new ArrayList<>();
+        for (Long modelId : modelIds) {
+            JSONObject config = new JSONObject();
+            config.put("id", modelId);
+            configs.add(config);
+        }
+        detail.put("dataSetModelConfigs", configs);
+        d.setDataSetDetail(detail.toJSONString());
+        return d;
+    }
+
+    private static ModelResp modelResp(Long id) {
+        ModelResp resp = new ModelResp();
+        resp.setId(id);
+        return resp;
+    }
+
+    private static DomainResp domainResp(Long id, String name) {
+        DomainResp resp = new DomainResp();
+        resp.setId(id);
+        resp.setName(name);
+        return resp;
+    }
+
+    private static User user(String name) {
+        return User.get(1L, name);
+    }
+
+    @Test
+    void getMyDataList_marksAuthorizedByVisibleModels() {
+        DataSetDOMapper mapper = Mockito.mock(DataSetDOMapper.class);
+        Mockito.when(mapper.selectList(any())).thenReturn(Arrays.asList(
+                dataSetWithModels(1L, "销售数据集", 10L, "alice", 101L, 102L),
+                dataSetWithModels(2L, "用户数据集", 10L, "bob", 101L),
+                dataSetWithModels(3L, "财务数据集", 20L, "bob", 102L)));
+
+        ModelService modelService = Mockito.mock(ModelService.class);
+        Mockito.when(modelService.getModelListWithAuth(any(), Mockito.isNull(),
+                Mockito.eq(AuthType.VIEWER)))
+                .thenReturn(Arrays.asList(modelResp(101L)));
+
+        DomainService domainService = Mockito.mock(DomainService.class);
+        Mockito.when(domainService.getDomainList()).thenReturn(Arrays.asList(
+                domainResp(10L, "销售域"), domainResp(20L, "财务域")));
+
+        List<DataSetAuthResp> result =
+                spyService(mapper, modelService, domainService).getMyDataList(user("alice"));
+
+        Assertions.assertEquals(3, result.size());
+        Map<Long, DataSetAuthResp> byId =
+                result.stream().collect(Collectors.toMap(DataSetAuthResp::getId, r -> r));
+
+        // 关联模型 101+102，仅 101 可见 → 未授权
+        DataSetAuthResp ds1 = byId.get(1L);
+        Assertions.assertFalse(ds1.isAuthorized());
+        Assertions.assertTrue(ds1.isAdminPermission()); // 创建者为 alice
+        Assertions.assertEquals("销售域", ds1.getDomainName());
+
+        // 关联模型 101，全部可见 → 已授权
+        DataSetAuthResp ds2 = byId.get(2L);
+        Assertions.assertTrue(ds2.isAuthorized());
+        Assertions.assertFalse(ds2.isAdminPermission()); // 创建者为 bob
+        Assertions.assertEquals("销售域", ds2.getDomainName());
+
+        // 关联模型 102，不可见 → 未授权
+        DataSetAuthResp ds3 = byId.get(3L);
+        Assertions.assertFalse(ds3.isAuthorized());
+        Assertions.assertFalse(ds3.isAdminPermission());
+        Assertions.assertEquals("财务域", ds3.getDomainName());
+    }
+
+    @Test
+    void getMyDataList_emptyModels_returnsUnauthorized() {
+        DataSetDOMapper mapper = Mockito.mock(DataSetDOMapper.class);
+        Mockito.when(mapper.selectList(any()))
+                .thenReturn(Arrays.asList(dataSetWithModels(1L, "空模型数据集", 10L, "alice")));
+
+        ModelService modelService = Mockito.mock(ModelService.class);
+        Mockito.when(modelService.getModelListWithAuth(any(), Mockito.isNull(),
+                Mockito.eq(AuthType.VIEWER))).thenReturn(new ArrayList<>());
+
+        DomainService domainService = Mockito.mock(DomainService.class);
+        Mockito.when(domainService.getDomainList()).thenReturn(new ArrayList<>());
+
+        List<DataSetAuthResp> result =
+                spyService(mapper, modelService, domainService).getMyDataList(user("alice"));
+
+        Assertions.assertEquals(1, result.size());
+        Assertions.assertFalse(result.get(0).isAuthorized());
+        Assertions.assertTrue(result.get(0).isAdminPermission());
+    }
+
+    @Test
+    void getMyDataList_superAdmin_allAuthorized() {
+        DataSetDOMapper mapper = Mockito.mock(DataSetDOMapper.class);
+        Mockito.when(mapper.selectList(any())).thenReturn(Arrays.asList(
+                dataSetWithModels(1L, "销售数据集", 10L, "alice", 101L),
+                dataSetWithModels(2L, "财务数据集", 20L, "bob", 999L)));
+
+        ModelService modelService = Mockito.mock(ModelService.class);
+        DomainService domainService = Mockito.mock(DomainService.class);
+        Mockito.when(domainService.getDomainList()).thenReturn(new ArrayList<>());
+
+        List<DataSetAuthResp> result = spyService(mapper, modelService, domainService)
+                .getMyDataList(User.getDefaultUser());
+
+        Assertions.assertEquals(2, result.size());
+        Assertions.assertTrue(result.stream().allMatch(DataSetAuthResp::isAuthorized));
+        Assertions.assertTrue(result.stream().allMatch(DataSetAuthResp::isAdminPermission));
+    }
+
+    @Test
+    void getMyDataList_sortedByDomainNameThenId() {
+        DataSetDOMapper mapper = Mockito.mock(DataSetDOMapper.class);
+        Mockito.when(mapper.selectList(any())).thenReturn(Arrays.asList(
+                dataSetWithModels(3L, "数据集C", 20L, "alice", 101L),
+                dataSetWithModels(1L, "数据集A", 10L, "alice", 101L),
+                dataSetWithModels(2L, "数据集B", 10L, "alice", 101L)));
+
+        ModelService modelService = Mockito.mock(ModelService.class);
+        Mockito.when(modelService.getModelListWithAuth(any(), Mockito.isNull(),
+                Mockito.eq(AuthType.VIEWER)))
+                .thenReturn(Arrays.asList(modelResp(101L)));
+
+        DomainService domainService = Mockito.mock(DomainService.class);
+        Mockito.when(domainService.getDomainList()).thenReturn(Arrays.asList(
+                domainResp(10L, "A域"), domainResp(20L, "B域")));
+
+        List<DataSetAuthResp> result =
+                spyService(mapper, modelService, domainService).getMyDataList(user("alice"));
+
+        Assertions.assertEquals(Arrays.asList(1L, 2L, 3L),
+                result.stream().map(DataSetAuthResp::getId).collect(Collectors.toList()));
+    }
+
+    @Test
+    void getMyDataList_unknownDomain_nameIsNullAndSortedLast() {
+        DataSetDOMapper mapper = Mockito.mock(DataSetDOMapper.class);
+        Mockito.when(mapper.selectList(any())).thenReturn(Arrays.asList(
+                dataSetWithModels(1L, "无域数据集", 999L, "alice", 101L),
+                dataSetWithModels(2L, "销售数据集", 10L, "alice", 101L)));
+
+        ModelService modelService = Mockito.mock(ModelService.class);
+        Mockito.when(modelService.getModelListWithAuth(any(), Mockito.isNull(),
+                Mockito.eq(AuthType.VIEWER)))
+                .thenReturn(Arrays.asList(modelResp(101L)));
+
+        DomainService domainService = Mockito.mock(DomainService.class);
+        Mockito.when(domainService.getDomainList())
+                .thenReturn(Arrays.asList(domainResp(10L, "销售域")));
+
+        List<DataSetAuthResp> result =
+                spyService(mapper, modelService, domainService).getMyDataList(user("alice"));
+
+        Assertions.assertEquals(2, result.size());
+        Assertions.assertEquals("销售数据集", result.get(0).getName());
+        Assertions.assertEquals("无域数据集", result.get(1).getName());
+        Assertions.assertNull(result.get(1).getDomainName());
     }
 }

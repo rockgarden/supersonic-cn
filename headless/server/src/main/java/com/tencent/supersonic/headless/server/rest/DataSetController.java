@@ -5,6 +5,7 @@ import com.tencent.supersonic.common.pojo.User;
 import com.tencent.supersonic.common.pojo.enums.StatusEnum;
 import com.tencent.supersonic.headless.api.pojo.MetaFilter;
 import com.tencent.supersonic.headless.api.pojo.request.DataSetReq;
+import com.tencent.supersonic.headless.api.pojo.response.DataSetAuthResp;
 import com.tencent.supersonic.headless.api.pojo.response.DataSetResp;
 import com.tencent.supersonic.headless.server.service.DataSetService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -63,6 +64,16 @@ public class DataSetController {
         List<Integer> statuCodeList =
                 Arrays.asList(StatusEnum.ONLINE.getCode(), StatusEnum.OFFLINE.getCode());
         return dataSetService.getDataSetList(domainId, statuCodeList, name);
+    }
+
+    /**
+     * 我的数据 - 全量数据集授权总览（按当前登录用户计算授权状态）。
+     */
+    @GetMapping("/myDataList")
+    public List<DataSetAuthResp> getMyDataList(HttpServletRequest request,
+            HttpServletResponse response) {
+        User user = UserHolder.findUser(request, response);
+        return dataSetService.getMyDataList(user);
     }
 
     @DeleteMapping("/{id}")

@@ -655,6 +655,12 @@ export function getDataSetList(domainId: number): Promise<any> {
   });
 }
 
+export function getMyDataList(): Promise<any> {
+  return request(`${process.env.API_BASE_URL}dataSet/myDataList`, {
+    method: 'GET',
+  });
+}
+
 export function getDataSetDetail(id: number): Promise<any> {
   return request(`${process.env.API_BASE_URL}dataSet/${id}`, {
     method: 'GET',

@@ -1,5 +1,11 @@
 import React, { useRef } from 'react';
-import { LogoutOutlined, KeyOutlined, UnlockOutlined, UserOutlined } from '@ant-design/icons';
+import {
+  DatabaseOutlined,
+  LogoutOutlined,
+  KeyOutlined,
+  UnlockOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
 import { useModel } from '@umijs/max';
 import HeaderDropdown from '../HeaderDropdown';
 import styles from './index.less';
@@ -7,6 +13,7 @@ import TMEAvatar from '../TMEAvatar';
 import { AUTH_TOKEN_KEY } from '@/common/constants';
 import ChangePasswordModal, { IRef as IRefChangePasswordModal } from './ChangePasswordModal';
 import AccessTokensModal, { IRef as IAccessTokensModalRef } from './AccessTokensModal';
+import MyDataModal, { IRef as IMyDataModalRef } from './MyDataModal';
 import UserManagementModal, { IRef as IRefUserManagement } from '@/pages/System/UserManagement';
 import { history } from '@umijs/max';
 
@@ -32,10 +39,15 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
   const { currentUser = {} } = initialState as any;
   const changePasswordModalRef = useRef<IRefChangePasswordModal>(null);
   const accessTokensModalRef = useRef<IAccessTokensModalRef>(null);
+  const myDataModalRef = useRef<IMyDataModalRef>(null);
   const userManagementModalRef = useRef<IRefUserManagement>(null);
 
   const handleAccessToken = () => {
     accessTokensModalRef.current?.open();
+  };
+
+  const handleMyData = () => {
+    myDataModalRef.current?.open();
   };
 
   const handleChangePassword = () => {
@@ -64,6 +76,16 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
           },
         ]
       : []),
+    {
+      label: (
+        <>
+          <DatabaseOutlined />
+          我的数据
+        </>
+      ),
+      key: 'myData',
+      onClick: handleMyData,
+    },
     {
       label: (
         <>
@@ -118,6 +140,7 @@ const AvatarDropdown: React.FC<GlobalHeaderRightProps> = () => {
       </HeaderDropdown>
       <ChangePasswordModal ref={changePasswordModalRef} />
       <AccessTokensModal ref={accessTokensModalRef} />
+      <MyDataModal ref={myDataModalRef} />
       <UserManagementModal ref={userManagementModalRef} />
     </>
   );
