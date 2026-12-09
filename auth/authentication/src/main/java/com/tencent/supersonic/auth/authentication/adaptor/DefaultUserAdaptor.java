@@ -84,6 +84,8 @@ public class DefaultUserAdaptor implements UserAdaptor {
             throw new RuntimeException(String.format("user %s exist", userReq.getName()));
         }
         UserDO userDO = new UserDO();
+        // 兜底防御：无论来自哪个调用入口，注册创建的用户一律不允许携带管理员标识
+        userReq.setIsAdmin(0);
         BeanUtils.copyProperties(userReq, userDO);
         try {
             byte[] salt = AESEncryptionUtil.generateSalt(userDO.getName());

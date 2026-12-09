@@ -1,5 +1,7 @@
 package com.tencent.supersonic.auth.authentication.rest;
 
+import com.tencent.supersonic.auth.api.authentication.request.UserReq;
+import com.tencent.supersonic.auth.api.authentication.request.UserUpdateReq;
 import com.tencent.supersonic.auth.api.authentication.service.UserService;
 import com.tencent.supersonic.common.pojo.User;
 import jakarta.servlet.http.HttpServletRequest;
@@ -9,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -104,5 +107,48 @@ class UserControllerTest {
 
         assertTrue(ex.getMessage().contains("user not exist"));
         verify(userService, never()).deleteUser(99L);
+    }
+
+    @Test
+    void adminCanUpdateUser() throws IllegalAccessException {
+        User currentUser = admin(1L, "admin");
+        when(userService.getCurrentUser(request, response)).thenReturn(currentUser);
+
+        UserUpdateReq userUpdateReq = new UserUpdateReq();
+        userUpdateReq.setId(2L);
+        userUpdateReq.setIsAdmin(1);
+
+        userController.updateUser(userUpdateReq, request, response);
+
+        verify(userService).updateUser(userUpdateReq);
+    }
+
+    @Test
+    void nonAdminCannotUpdateUser() {
+        User currentUser = normalUser(1L, "alice");
+        when(userService.getCurrentUser(request, response)).thenReturn(currentUser);
+
+        UserUpdateReq userUpdateReq = new UserUpdateReq();
+        userUpdateReq.setId(2L);
+        userUpdateReq.setIsAdmin(1);
+
+        IllegalAccessException ex = assertThrows(IllegalAccessException.class,
+                () -> userController.updateUser(userUpdateReq, request, response));
+
+        assertTrue(ex.getMessage().contains("only admin can update user"));
+        verify(userService, never()).updateUser(userUpdateReq);
+    }
+
+    @Test
+    void registerForcesIsAdminToZero() {
+        UserReq userReq = new UserReq();
+        userReq.setName("attacker");
+        userReq.setPassword("123456");
+        userReq.setIsAdmin(1);
+
+        userController.register(userReq);
+
+        assertEquals(0, userReq.getIsAdmin());
+        verify(userService).register(userReq);
     }
 }

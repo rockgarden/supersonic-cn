@@ -60,6 +60,8 @@ public class UserController {
 
     @PostMapping("/register")
     public void register(@RequestBody UserReq userCmd) {
+        // register 为免登录公开接口，禁止调用方通过 isAdmin 字段把新用户注册为管理员
+        userCmd.setIsAdmin(0);
         userService.register(userCmd);
     }
 
@@ -83,7 +85,13 @@ public class UserController {
     }
 
     @PostMapping("/updateUser")
-    public void updateUser(@RequestBody UserUpdateReq userUpdateReq) {
+    public void updateUser(@RequestBody UserUpdateReq userUpdateReq,
+            HttpServletRequest httpServletRequest, HttpServletResponse httpServletResponse)
+            throws IllegalAccessException {
+        User currentUser = userService.getCurrentUser(httpServletRequest, httpServletResponse);
+        if (currentUser.getIsAdmin() != 1) {
+            throw new IllegalAccessException("only admin can update user");
+        }
         userService.updateUser(userUpdateReq);
     }
 
