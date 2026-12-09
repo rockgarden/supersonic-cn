@@ -512,6 +512,60 @@ class LLMSqlCorrectorTest {
         assertEquals(validSubqueryWhere, subqueryParse.getSqlInfo().getCorrectedS2SQL());
     }
 
+    @Test
+    void rejectsMetricAndAggregateInGroupByButAllowsCteAndDimensionOverlap() {
+        LLMSqlCorrector corrector = new LLMSqlCorrector();
+        DataSetSchema companySchema = buildDataSetSchema();
+        ChatQueryContext ctx = buildContext(
+                "2024年哪些公司的收入超过250亿？按从高到低排序。", enabledChatApp(null), companySchema);
+
+        // 1. Pure metric placed in GROUP BY -> rejected by semantic guard
+        String original = "SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称` ORDER BY `营收` DESC";
+        SemanticParseInfo metricInGroupByParse = buildParseInfo(original);
+        LLMSqlCorrector.SemanticSql metricInGroupByResp = new LLMSqlCorrector.SemanticSql();
+        metricInGroupByResp.setOpinion("NEGATIVE");
+        metricInGroupByResp.setSql("SELECT `公司名称`, `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称`, `营收` HAVING `营收` > 25000000000 ORDER BY `营收` DESC");
+        runWithMockedExtractor(corrector, ctx, metricInGroupByParse, metricInGroupByResp);
+        assertEquals(original, metricInGroupByParse.getSqlInfo().getCorrectedS2SQL());
+
+        // 2. Aggregate function placed in GROUP BY -> rejected by semantic guard
+        SemanticParseInfo aggInGroupByParse = buildParseInfo(original);
+        LLMSqlCorrector.SemanticSql aggInGroupByResp = new LLMSqlCorrector.SemanticSql();
+        aggInGroupByResp.setOpinion("NEGATIVE");
+        aggInGroupByResp.setSql("SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` "
+                + "GROUP BY `公司名称`, SUM(`营收`) HAVING SUM(`营收`) > 25000000000");
+        runWithMockedExtractor(corrector, ctx, aggInGroupByParse, aggInGroupByResp);
+        assertEquals(original, aggInGroupByParse.getSqlInfo().getCorrectedS2SQL());
+
+        // 3. Outer query grouping by CTE output column named like a metric -> allowed
+        String validCteGroupBy = "WITH company_rev AS ("
+                + "SELECT `公司名称`, SUM(`营收`) AS `营收` FROM `企业数据集` GROUP BY `公司名称`"
+                + ") SELECT `营收`, COUNT(`公司名称`) AS `公司数` FROM company_rev GROUP BY `营收`";
+        SemanticParseInfo cteGroupByParse = buildParseInfo(original);
+        LLMSqlCorrector.SemanticSql cteGroupByResp = new LLMSqlCorrector.SemanticSql();
+        cteGroupByResp.setOpinion("NEGATIVE");
+        cteGroupByResp.setSql(validCteGroupBy);
+        runWithMockedExtractor(corrector, ctx, cteGroupByParse, cteGroupByResp);
+        assertEquals(validCteGroupBy, cteGroupByParse.getSqlInfo().getCorrectedS2SQL());
+
+        // 4. Column declared as both dimension and metric is not a pure metric -> allowed
+        DataSetSchema overlapSchema = buildDataSetSchema();
+        overlapSchema.getDimensions().add(SchemaElement.builder()
+                .id(22L).dataSetId(1L).name("营收").bizName("revenue")
+                .type(SchemaElementType.DIMENSION).build());
+        ChatQueryContext overlapCtx = buildContext(
+                "按营收分组统计公司", enabledChatApp(null), overlapSchema);
+        String overlapSql = "SELECT `公司名称`, `营收` FROM `企业数据集` GROUP BY `公司名称`, `营收`";
+        SemanticParseInfo overlapParse = buildParseInfo(original);
+        LLMSqlCorrector.SemanticSql overlapResp = new LLMSqlCorrector.SemanticSql();
+        overlapResp.setOpinion("NEGATIVE");
+        overlapResp.setSql(overlapSql);
+        runWithMockedExtractor(corrector, overlapCtx, overlapParse, overlapResp);
+        assertEquals(overlapSql, overlapParse.getSqlInfo().getCorrectedS2SQL());
+    }
+
     private SemanticParseInfo buildVisitsParseInfo(String sql) {
         SemanticParseInfo parseInfo = new SemanticParseInfo();
         SchemaElement dataSet = SchemaElement.builder()

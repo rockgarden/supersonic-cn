@@ -792,6 +792,114 @@ class QueryPlannerTest {
     }
 
     @Test
+    void clarificationSuppressesFalseDatasetConflictForMultiRequirementQuery() {
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("planner").timeOut(15L).build();
+        Map<String, ChatApp> apps = new HashMap<>();
+        apps.put(QueryNLReq.APP_KEY_QUERY_PLANNER, ChatApp.builder()
+                .enable(true).intercept(true).chatModelId(1).chatModelConfig(modelConfig).build());
+        apps.put(QueryNLReq.APP_KEY_QUERY_CLARIFICATION, ChatApp.builder().enable(true).build());
+        Agent agent = new Agent();
+        agent.setId(4);
+        agent.setToolConfig("{\"tools\":[{\"type\":\"DATASET\",\"dataSetIds\":[1,2,3]}]}");
+        agent.setChatAppConfig(apps);
+
+        DataSetCandidateInfo ds1 = candidateWithSchema(1L, "超音数数据集", 95.0, "访问次数", "部门");
+        DataSetCandidateInfo ds2 = candidateWithSchema(2L, "企业数据集", 95.0, "利润", "品牌名称");
+        DataSetCandidateInfo ds3 = candidateWithSchema(3L, "歌手数据集", 95.0, "歌手数", "歌手名");
+        String question = "利润最高的品牌top 3？统计歌手数据集的歌手数量？访问过超音数的部门有哪些？";
+        MapResp mergedMap = new MapResp(question, new SchemaMapInfo(), Arrays.asList(ds1, ds2, ds3));
+
+        IntentDecision.IntentAnalysisResult intentResult = new IntentDecision.IntentAnalysisResult();
+        intentResult.setIntent(IntentDecision.IntentType.DATA_QUERY);
+        IntentDecision.Requirement r1 = new IntentDecision.Requirement();
+        r1.setId(1);
+        r1.setSource("利润最高的品牌top 3");
+        r1.setDescription("查询利润排名前三的品牌");
+        IntentDecision.Requirement r2 = new IntentDecision.Requirement();
+        r2.setId(2);
+        r2.setSource("统计歌手数据集的歌手数量");
+        r2.setDescription("统计歌手数据集中歌手的总数量");
+        IntentDecision.Requirement r3 = new IntentDecision.Requirement();
+        r3.setId(3);
+        r3.setSource("访问过超音数的部门有哪些");
+        r3.setDescription("查询访问过超音数的部门列表");
+        intentResult.setRequirements(Arrays.asList(r1, r2, r3));
+
+        IntentDecision.RequirementCoverage c1 = new IntentDecision.RequirementCoverage();
+        c1.setRequirementId(1);
+        c1.setState(IntentDecision.CoverageState.SUPPORTED);
+        c1.setSupportedDataSetIds(Collections.singletonList(2L));
+        IntentDecision.RequirementCoverage c2 = new IntentDecision.RequirementCoverage();
+        c2.setRequirementId(2);
+        c2.setState(IntentDecision.CoverageState.SUPPORTED);
+        c2.setSupportedDataSetIds(Collections.singletonList(3L));
+        IntentDecision.RequirementCoverage c3 = new IntentDecision.RequirementCoverage();
+        c3.setRequirementId(3);
+        c3.setState(IntentDecision.CoverageState.SUPPORTED);
+        c3.setSupportedDataSetIds(Collections.singletonList(1L));
+        intentResult.setCoverages(Arrays.asList(c1, c2, c3));
+
+        ParseContext context = new ParseContext(
+                ChatParseReq.builder().queryText(question).chatId(13).queryId(301L).build(),
+                new ChatParseResp(301L));
+        context.setAgent(agent);
+        context.setAgentEnabled(true);
+        context.setIntentResult(intentResult);
+        context.cacheIntentMap(mergedMap, question, new HashSet<>(Arrays.asList(1L, 2L, 3L)));
+
+        ChatLanguageModel model = mock(ChatLanguageModel.class);
+        when(model.generate(any(UserMessage.class))).thenReturn(Response.from(AiMessage.from(
+                "{\"needs_clarification\":true,\"ambiguity_type\":\"DATASET_CONFLICT\","
+                        + "\"reason\":\"问题包含三个独立意图，涉及不同数据集\","
+                        + "\"clarification_question\":\"您的请求包含多个不同数据集的查询，请问您希望执行哪一项？\","
+                        + "\"options\":["
+                        + "{\"label\":\"利润最高品牌\",\"value\":\"利润最高的品牌top 3？\"},"
+                        + "{\"label\":\"歌手数量统计\",\"value\":\"统计歌手数据集的歌手数量？\"},"
+                        + "{\"label\":\"访问超音数部门\",\"value\":\"访问过超音数的部门有哪些？\"}"
+                        + "]}")));
+
+        NL2SQLParser parser = new NL2SQLParser();
+        try (MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            provider.when(() -> ModelProvider.getChatModel(any(ChatModelConfig.class)))
+                    .thenReturn(model);
+
+            // 误判的 DATASET_CONFLICT 应被硬护栏抑制，返回 false 放行至多数据集拆解
+            assertFalse(QueryPlanner.executeClarification(parser, context));
+            assertEquals(IntentDecision.BizStatus.NONE, context.getResponse().getBizStatus());
+            assertNull(context.getResponse().getClarification());
+        }
+
+        // 若同一多需求问题中存在真正的 METRIC_CONFLICT，不应被抑制
+        IntentDecision.ClarificationInfo metricConflict = new IntentDecision.ClarificationInfo();
+        metricConflict.setAmbiguityType("METRIC_CONFLICT");
+        assertFalse(QueryPlanner.isFalseMultiRequirementDatasetConflict(context, metricConflict));
+
+        // 若单条原子需求本身命中多个竞争数据集，真正的 DATASET_CONFLICT 也不应被抑制
+        c1.setSupportedDataSetIds(Arrays.asList(1L, 2L));
+        IntentDecision.ClarificationInfo genuineDatasetConflict = new IntentDecision.ClarificationInfo();
+        genuineDatasetConflict.setAmbiguityType("DATASET_CONFLICT");
+        assertFalse(QueryPlanner.isFalseMultiRequirementDatasetConflict(
+                context, genuineDatasetConflict));
+    }
+
+    private static DataSetCandidateInfo candidateWithSchema(
+            Long id, String name, double score, String metricName, String dimName) {
+        DataSetSchema schema = new DataSetSchema();
+        schema.setDataSet(SchemaElement.builder().id(id).dataSetId(id).name(name).build());
+        schema.setMetrics(new HashSet<>(Collections.singletonList(
+                SchemaElement.builder().name(metricName).bizName(metricName).build())));
+        schema.setDimensions(new HashSet<>(Collections.singletonList(
+                SchemaElement.builder().name(dimName).bizName(dimName).build())));
+        DataSetCandidateInfo candidate = new DataSetCandidateInfo();
+        candidate.setDataSetId(id);
+        candidate.setDataSetName(name);
+        candidate.setScore(score);
+        candidate.setDataSetSchema(schema);
+        return candidate;
+    }
+
+    @Test
     void validatesSlotSubjectDependencyAndStillBlocksConflictingFieldBinding() {
         DataSetSchema corpSchema = new DataSetSchema();
         corpSchema.setDataSet(SchemaElement.builder().id(2L).dataSetId(2L).name("企业数据集").build());

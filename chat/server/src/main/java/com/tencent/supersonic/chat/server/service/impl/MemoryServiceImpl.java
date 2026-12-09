@@ -51,26 +51,47 @@ public class MemoryServiceImpl implements MemoryService, CommandLineRunner {
 
     @Override
     public void createMemory(ChatMemory memory) {
-        // if an existing enabled memory has the same question, just skip
-        List<ChatMemory> memories =
-                getMemories(ChatMemoryFilter.builder().agentId(memory.getAgentId())
-                        .question(memory.getQuestion()).status(MemoryStatus.ENABLED).build());
-        if (memories.isEmpty()) {
-            ChatMemoryDO memoryDO = getMemoryDO(memory);
-            chatMemoryRepository.createMemory(memoryDO);
+        if (StringUtils.isNotBlank(memory.getQuestion())) {
+            // if an existing enabled memory has the exact same question, just skip
+            List<ChatMemory> enabledMemories = getMemories(ChatMemoryFilter.builder()
+                    .agentId(memory.getAgentId()).exactQuestion(memory.getQuestion())
+                    .status(MemoryStatus.ENABLED).limit(1).build());
+            if (!enabledMemories.isEmpty()) {
+                return;
+            }
+            // avoid flooding duplicate unreviewed PENDING rows for the same question
+            if (MemoryStatus.PENDING.equals(memory.getStatus())) {
+                List<ChatMemory> pendingMemories = getMemories(ChatMemoryFilter.builder()
+                        .agentId(memory.getAgentId()).exactQuestion(memory.getQuestion())
+                        .status(MemoryStatus.PENDING).unreviewedOnly(true).limit(1).build());
+                if (!pendingMemories.isEmpty()) {
+                    return;
+                }
+            }
         }
+        ChatMemoryDO memoryDO = getMemoryDO(memory);
+        chatMemoryRepository.createMemory(memoryDO);
     }
 
     @Override
     public void updateMemory(ChatMemoryUpdateReq chatMemoryUpdateReq, User user) {
         ChatMemoryDO chatMemoryDO = chatMemoryRepository.getMemory(chatMemoryUpdateReq.getId());
-        boolean hadEnabled =
-                MemoryStatus.ENABLED.toString().equals(chatMemoryDO.getStatus().trim());
+        if (Objects.isNull(chatMemoryDO)) {
+            log.warn("Memory not found for update, id={}", chatMemoryUpdateReq.getId());
+            return;
+        }
+        boolean hadEnabled = MemoryStatus.ENABLED.toString()
+                .equals(StringUtils.trim(chatMemoryDO.getStatus()));
 
         if (MemoryStatus.ENABLED.equals(chatMemoryUpdateReq.getStatus())) {
-            // Update the latest SQL/Schema to vector DB once memory is enabled
-            chatMemoryDO.setS2sql(chatMemoryUpdateReq.getS2sql());
-            chatMemoryDO.setDbSchema(chatMemoryUpdateReq.getDbSchema());
+            // Only overwrite SQL/Schema when caller explicitly supplies updated values,
+            // so partial updates (e.g. MemoryReviewTask / user feedback) preserve existing fields.
+            if (Objects.nonNull(chatMemoryUpdateReq.getS2sql())) {
+                chatMemoryDO.setS2sql(chatMemoryUpdateReq.getS2sql());
+            }
+            if (Objects.nonNull(chatMemoryUpdateReq.getDbSchema())) {
+                chatMemoryDO.setDbSchema(chatMemoryUpdateReq.getDbSchema());
+            }
             enableMemory(chatMemoryDO);
         } else if ((MemoryStatus.DISABLED.equals(chatMemoryUpdateReq.getStatus())
                 || MemoryStatus.PENDING.equals(chatMemoryUpdateReq.getStatus())) && hadEnabled) {
@@ -150,6 +171,10 @@ public class MemoryServiceImpl implements MemoryService, CommandLineRunner {
         if (StringUtils.isNotBlank(chatMemoryFilter.getQuestion())) {
             queryWrapper.lambda().like(ChatMemoryDO::getQuestion, chatMemoryFilter.getQuestion());
         }
+        if (StringUtils.isNotBlank(chatMemoryFilter.getExactQuestion())) {
+            queryWrapper.lambda().eq(ChatMemoryDO::getQuestion,
+                    chatMemoryFilter.getExactQuestion());
+        }
         if (!CollectionUtils.isEmpty(chatMemoryFilter.getQuestions())) {
             queryWrapper.lambda().in(ChatMemoryDO::getQuestion, chatMemoryFilter.getQuestions());
         }
@@ -164,11 +189,22 @@ public class MemoryServiceImpl implements MemoryService, CommandLineRunner {
             queryWrapper.lambda().eq(ChatMemoryDO::getLlmReviewRet,
                     chatMemoryFilter.getLlmReviewRet());
         }
+        if (Boolean.TRUE.equals(chatMemoryFilter.getUnreviewedOnly())) {
+            queryWrapper.lambda().isNull(ChatMemoryDO::getLlmReviewRet)
+                    .isNull(ChatMemoryDO::getHumanReviewRet);
+        }
+        if (chatMemoryFilter.getCreatedBefore() != null) {
+            queryWrapper.lambda().le(ChatMemoryDO::getCreatedAt,
+                    chatMemoryFilter.getCreatedBefore());
+        }
         if (StringUtils.isBlank(chatMemoryFilter.getOrderCondition())) {
             queryWrapper.orderByDesc("id");
         } else {
             queryWrapper.orderBy(true, chatMemoryFilter.isAsc(),
                     chatMemoryFilter.getOrderCondition());
+        }
+        if (chatMemoryFilter.getLimit() != null && chatMemoryFilter.getLimit() > 0) {
+            queryWrapper.last("LIMIT " + chatMemoryFilter.getLimit());
         }
         List<ChatMemoryDO> chatMemoryDOS = chatMemoryRepository.getMemories(queryWrapper);
         return chatMemoryDOS.stream().map(this::getMemory).collect(Collectors.toList());

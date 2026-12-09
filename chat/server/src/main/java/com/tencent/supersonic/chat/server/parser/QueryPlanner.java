@@ -2190,6 +2190,13 @@ class QueryPlanner {
             if (info == null) {
                 return false;
             }
+            if (isFalseMultiRequirementDatasetConflict(parseContext, info)) {
+                LOGGER.info("QUERY_CLARIFICATION suppressed false DATASET_CONFLICT for "
+                                + "multi-requirement query (requirements={}, reason={}); "
+                                + "proceeding to decomposition",
+                        parseContext.getIntentResult().getRequirements().size(), info.getReason());
+                return false;
+            }
             parseContext.setClarificationInfo(info);
             parseContext.setDecompositionWarning(null);
             parseContext.getResponse().setBizStatus(IntentDecision.BizStatus.NEED_CLARIFICATION);
@@ -2202,6 +2209,37 @@ class QueryPlanner {
             LOGGER.warn("QUERY_CLARIFICATION failed; continuing with normal SQL parsing", e);
             return false;
         }
+    }
+
+    /**
+     * 当多独立诉求中每条已支持的原子需求各自仅命中唯一数据集（无单需求跨多数据集竞争）时，
+     * 属于正常多数据集并行拆解场景，抑制模型将其误判为 DATASET_CONFLICT 的“多选一”追问。
+     */
+    static boolean isFalseMultiRequirementDatasetConflict(
+            ParseContext parseContext, IntentDecision.ClarificationInfo info) {
+        if (parseContext == null || info == null
+                || !"DATASET_CONFLICT".equalsIgnoreCase(info.getAmbiguityType())) {
+            return false;
+        }
+        IntentDecision.IntentAnalysisResult intentResult = parseContext.getIntentResult();
+        if (intentResult == null || CollectionUtils.isEmpty(intentResult.getRequirements())
+                || intentResult.getRequirements().size() <= 1
+                || CollectionUtils.isEmpty(intentResult.getCoverages())) {
+            return false;
+        }
+        boolean hasSupported = false;
+        for (IntentDecision.RequirementCoverage coverage : intentResult.getCoverages()) {
+            if (coverage == null
+                    || coverage.getState() != IntentDecision.CoverageState.SUPPORTED) {
+                continue;
+            }
+            hasSupported = true;
+            if (CollectionUtils.isEmpty(coverage.getSupportedDataSetIds())
+                    || coverage.getSupportedDataSetIds().size() > 1) {
+                return false;
+            }
+        }
+        return hasSupported;
     }
 
     QueryPlanner(Predicate<ParseContext> intentAnalysis, Predicate<ParseContext> decomposition) {

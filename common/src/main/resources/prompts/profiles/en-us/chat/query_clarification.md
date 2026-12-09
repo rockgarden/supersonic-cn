@@ -24,9 +24,10 @@ outputContract:
    - METRIC_CONFLICT: One business term matches multiple metrics with different definitions (e.g., "sales" matching both GMV amount, net paid amount, and sales quantity).
    - DIMENSION_CONFLICT: A grouping or filter term matches multiple competing dimensions (e.g., "region" matching both signup_region and order_region).
    - TIME_CALIBER: The schema explicitly contains multiple competing time fields or calendars (e.g., calendar month vs fiscal month, or order_date vs pay_date) and the question does not specify which.
-   - DATASET_CONFLICT: Multiple distinct business-domain datasets strongly match the same request without user disambiguation.
+   - DATASET_CONFLICT: A **single atomic request** strongly matches multiple distinct business-domain datasets without user disambiguation (e.g., asking "last month's revenue" matching both Retail and Enterprise datasets).
    - MISSING_SLOT: A critical metric or comparison target is completely missing so no valid query can be constructed.
 4. **Do NOT Clarify (return needs_clarification=false) when**:
+   - **Multiple independent sub-questions across datasets**: The system natively supports decomposing and executing multiple independent questions across different datasets in parallel. If the user asks several clear, distinct questions that each map to their own dataset (e.g., "Top 3 brands by profit? Total singer count? Which departments visited SuperSonic?"), you MUST return needs_clarification=false; NEVER treat this as DATASET_CONFLICT or ask the user to pick only one;
    - The question is already clear or uniquely mapped in the schema;
    - Standard defaults apply and only one date/metric field exists;
    - Clarification History shows the user has already answered this ambiguity; never loop.

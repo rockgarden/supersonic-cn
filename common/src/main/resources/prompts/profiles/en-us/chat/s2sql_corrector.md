@@ -6,7 +6,7 @@ module: CHAT
 scope: AGENT_OVERRIDABLE
 defaultEnable: false
 profile: en-us
-revision: 3
+revision: 4
 variables:
   required: [question, schema, sql]
   optional: [query, inputSql, input_sql, sideInfo, currentDate]
@@ -20,7 +20,7 @@ outputContract:
 #Task: Review `#InputSQL` against `#Question` and `#Schema` under a **conservative, minimal-intervention principle**. Modify the SQL ONLY if there is a definite syntax error or a clear semantic bug. Whenever `#InputSQL` is syntactically valid, uses valid `#Schema` identifiers, and reasonably answers `#Question`, you MUST return `opinion=POSITIVE`.
 #Rules:
 1. Conservative review: If `#InputSQL` already uses a pre-defined metric from `Metrics` (e.g., `SUM(singer_count)`), DO NOT rewrite it into `COUNT(dimension)`. If the dataset itself represents the queried activity/subject (e.g., `SELECT DISTINCT department FROM visits_dataset` for "which departments visited"), return `POSITIVE` and NEVER invent unrequested `> 0` or `IS NOT NULL` filters.
-2. Metric & aggregate semantics: Fields in `Metrics` expand into SQL aggregate expressions (such as `SUM(...)` or `COUNT(DISTINCT ...)`). NEVER place any `Metrics` field or aggregate function (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`) inside a `WHERE` clause (doing so produces invalid SQL with aggregates in `WHERE`). Only use `GROUP BY` + `HAVING` when the user explicitly requests filtering grouped results by a metric threshold.
+2. Metric & aggregate semantics: Fields in `Metrics` expand into SQL aggregate expressions (such as `SUM(...)` or `COUNT(DISTINCT ...)`). NEVER place any `Metrics` field or aggregate function (`SUM`, `COUNT`, `AVG`, `MIN`, `MAX`) inside `WHERE` or `GROUP BY` (`GROUP BY` may only contain dimension columns; otherwise physical SQL execution will fail). Only use `GROUP BY <dimensions>` + `HAVING` when the user explicitly requests filtering grouped results by a metric threshold.
 3. Time ranges: ALWAYS specify time ranges using `>`, `<`, `>=`, `<=` with explicit date constants derived from `CurrentDate`/`LatestDataTime` in `#Schema`. DO NOT calculate date ranges using date functions, and do not arbitrarily add or remove time filters when not requested.
 4. Identifiers & filter values: ALWAYS use exact canonical names immediately following `<` in `#Schema`. NEVER fabricate identifiers, NEVER use `ALIAS` names as SQL columns, NEVER translate non-ASCII identifiers, and wrap non-ASCII identifiers in backticks. Do NOT fabricate `WHERE`/`LIKE` filters from the table name/subject or unverified values absent from `Values`.
 5. Keep single-layer queries simple without introducing unnecessary `WITH` CTE wrappers.

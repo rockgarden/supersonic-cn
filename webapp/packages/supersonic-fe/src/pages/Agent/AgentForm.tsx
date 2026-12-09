@@ -703,11 +703,26 @@ const AgentForm: React.FC<Props> = ({
         '-{{sql}} :替换成待优化的物理执行 SQL',
       ];
     }
+    if (appKey === 'MEMORY_REVIEW') {
+      return [
+        '自定义提示词模板可嵌入以下变量，将由系统自动进行替换：',
+        '-{{question}} :替换成记忆对应的用户问题',
+        '-{{schema}} :替换成记忆对应的 Schema 语义信息',
+        '-{{side_info}} :替换成补充上下文信息（如 CurrentDate、LatestDataTime、领域术语等）',
+        '-{{sql}} :替换成待评估的语义 SQL（S2SQL）',
+        '输出格式要求：opinion=POSITIVE,comment=简短评语（或 opinion=NEGATIVE,comment=简短评语，也兼容 JSON 格式）',
+      ];
+    }
     return defaultTips;
   };
 
   const isCorrectorMissingModel = (appKey: string) =>
     (appKey === 'S2SQL_CORRECTOR' || appKey === 'PHYSICAL_SQL_CORRECTOR') &&
+    Boolean(effectiveChatAppConfig?.[appKey]?.enable) &&
+    !effectiveChatAppConfig?.[appKey]?.chatModelId;
+
+  const isMemoryReviewMissingModel = (appKey: string) =>
+    appKey === 'MEMORY_REVIEW' &&
     Boolean(effectiveChatAppConfig?.[appKey]?.enable) &&
     !effectiveChatAppConfig?.[appKey]?.chatModelId;
 
@@ -743,6 +758,11 @@ const AgentForm: React.FC<Props> = ({
         )}
         {isCorrectorMissingModel(String(item.value)) && (
           <Tooltip title="已开启该修正场景，但尚未选择应用模型，运行时将自动跳过">
+            <ExclamationCircleOutlined style={{ color: '#faad14' }} />
+          </Tooltip>
+        )}
+        {isMemoryReviewMissingModel(String(item.value)) && (
+          <Tooltip title="已开启「记忆启用评估」，但尚未选择应用模型，定时评估将自动安全跳过">
             <ExclamationCircleOutlined style={{ color: '#faad14' }} />
           </Tooltip>
         )}
@@ -1014,6 +1034,15 @@ const AgentForm: React.FC<Props> = ({
                         style={{ marginBottom: 16 }}
                         message="尚未选择应用模型"
                         description="当前修正场景已开启，但未绑定应用模型；运行时将自动安全跳过，请在下方选择应用模型后保存。"
+                      />
+                    )}
+                    {isMemoryReviewMissingModel(String(item.value)) && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        message="尚未选择应用模型"
+                        description="「记忆启用评估」已开启，但未绑定应用模型；后台定时评估将自动安全跳过，请在下方选择应用模型并发布生效。"
                       />
                     )}
                     {item.value === 'SMALL_TALK' && smallTalkDependency.smallTalkEnabled && (

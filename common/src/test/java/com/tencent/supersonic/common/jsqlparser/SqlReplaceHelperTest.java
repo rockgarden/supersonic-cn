@@ -462,6 +462,71 @@ class SqlReplaceHelperTest {
                 replacedHavingAlias);
     }
 
+    @Test
+    void testReplaceSqlByExpressionRemovesAggregatedMetricsFromGroupBy() {
+        Map<String, String> replace = new HashMap<>();
+        replace.put("annual_turnover", "SUM (annual_turnover)");
+
+        // 1. Metric alongside dimension in GROUP BY -> metric removed, dimension kept
+        String sqlWithMetricInGroupBy =
+                "SELECT company_name, annual_turnover FROM t_2 WHERE year_time = 2024 "
+                        + "GROUP BY company_name, annual_turnover "
+                        + "HAVING annual_turnover > 25000000000 ORDER BY annual_turnover DESC";
+        Assert.assertEquals(
+                "SELECT company_name, SUM(annual_turnover) AS annual_turnover FROM t_2 "
+                        + "WHERE year_time = 2024 GROUP BY company_name "
+                        + "HAVING SUM(annual_turnover) > 25000000000 "
+                        + "ORDER BY SUM(annual_turnover) DESC",
+                SqlReplaceHelper.replaceSqlByExpression("t_2", sqlWithMetricInGroupBy, replace));
+
+        // 2. Backticked metric in GROUP BY -> normalized and removed
+        String sqlWithBacktickMetric =
+                "SELECT company_name, annual_turnover FROM t_2 "
+                        + "GROUP BY company_name, `annual_turnover`";
+        Assert.assertEquals(
+                "SELECT company_name, SUM(annual_turnover) AS annual_turnover FROM t_2 "
+                        + "GROUP BY company_name",
+                SqlReplaceHelper.replaceSqlByExpression("t_2", sqlWithBacktickMetric, replace));
+
+        // 3. Only metric in GROUP BY while SELECT has dimension -> cleared and backfilled
+        String sqlOnlyMetricInGroupByWithDim =
+                "SELECT company_name, annual_turnover FROM t_2 GROUP BY annual_turnover";
+        Assert.assertEquals(
+                "SELECT company_name, SUM(annual_turnover) AS annual_turnover FROM t_2 "
+                        + "GROUP BY company_name",
+                SqlReplaceHelper.replaceSqlByExpression(
+                        "t_2", sqlOnlyMetricInGroupByWithDim, replace));
+
+        // 4. Only metric in SELECT and GROUP BY -> GROUP BY cleared for global aggregation
+        String sqlOnlyMetricGlobal =
+                "SELECT annual_turnover FROM t_2 GROUP BY annual_turnover";
+        Assert.assertEquals(
+                "SELECT SUM(annual_turnover) AS annual_turnover FROM t_2",
+                SqlReplaceHelper.replaceSqlByExpression("t_2", sqlOnlyMetricGlobal, replace));
+
+        // 5. Non-aggregate replacement expression -> GROUP BY preserved untouched
+        Map<String, String> nonAggReplace = new HashMap<>();
+        nonAggReplace.put("margin", "revenue - cost");
+        String sqlNonAgg = "SELECT margin, COUNT(company_name) FROM t_2 GROUP BY margin";
+        Assert.assertEquals(
+                "SELECT revenue - cost AS margin, COUNT(company_name) FROM t_2 GROUP BY margin",
+                SqlReplaceHelper.replaceSqlByExpression("t_2", sqlNonAgg, nonAggReplace));
+
+        // 6. Outer CTE query grouping by aliased metric column -> outer GROUP BY untouched
+        String cteSql = "WITH company_rev AS ("
+                + "SELECT company_name, annual_turnover FROM t_2 "
+                + "GROUP BY company_name, annual_turnover) "
+                + "SELECT annual_turnover, COUNT(company_name) FROM company_rev "
+                + "GROUP BY annual_turnover";
+        Assert.assertEquals(
+                "WITH company_rev AS ("
+                        + "SELECT company_name, SUM(annual_turnover) AS annual_turnover FROM t_2 "
+                        + "GROUP BY company_name) "
+                        + "SELECT annual_turnover, COUNT(company_name) FROM company_rev "
+                        + "GROUP BY annual_turnover",
+                SqlReplaceHelper.replaceSqlByExpression("t_2", cteSql, replace));
+    }
+
     protected Map<String, String> initParams() {
         Map<String, String> fieldToBizName = new HashMap<>();
         fieldToBizName.put("部门", "department");

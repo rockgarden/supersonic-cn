@@ -39,6 +39,7 @@ import lombok.Data;
 import lombok.ToString;
 import lombok.extern.slf4j.Slf4j;
 import net.sf.jsqlparser.expression.AnalyticExpression;
+import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.ExpressionVisitorAdapter;
 import net.sf.jsqlparser.expression.Function;
 import net.sf.jsqlparser.parser.CCJSqlParserUtil;
@@ -970,6 +971,59 @@ public class LLMSqlCorrector extends BaseSemanticCorrector {
                         // Do not descend into subqueries.
                     }
                 });
+            }
+
+            if (plainSelect.getGroupBy() != null
+                    && plainSelect.getGroupBy().getGroupByExpressionList() != null) {
+                List<?> groupByExprs =
+                        plainSelect.getGroupBy().getGroupByExpressionList().getExpressions();
+                if (!CollectionUtils.isEmpty(groupByExprs)) {
+                    for (Object obj : groupByExprs) {
+                        if (!(obj instanceof Expression expr)) {
+                            continue;
+                        }
+                        expr.accept(new ExpressionVisitorAdapter() {
+                            @Override
+                            public void visit(Function function) {
+                                String fn = function.getName() == null
+                                        ? "" : function.getName().trim().toLowerCase();
+                                if (AGGREGATE_FUNCTIONS.contains(fn)) {
+                                    violations.add("AGG_IN_GROUP_BY:" + fn.toUpperCase());
+                                    return;
+                                }
+                                super.visit(function);
+                            }
+
+                            @Override
+                            public void visit(AnalyticExpression analyticExpr) {
+                                violations.add("WINDOW_IN_GROUP_BY");
+                            }
+
+                            @Override
+                            public void visit(Column column) {
+                                if (!queriesDatasetTable || pureMetricNames.isEmpty()) {
+                                    return;
+                                }
+                                String colNorm = SqlSelectHelper.normalizeIdentifier(
+                                        column.getColumnName());
+                                if (StringUtils.isNotBlank(colNorm)
+                                        && pureMetricNames.contains(cleanTableName(colNorm))) {
+                                    violations.add("METRIC_IN_GROUP_BY:" + colNorm);
+                                }
+                            }
+
+                            @Override
+                            public void visit(ParenthesedSelect subSelect) {
+                                // Do not descend into subqueries.
+                            }
+
+                            @Override
+                            public void visit(Select subSelect) {
+                                // Do not descend into subqueries.
+                            }
+                        });
+                    }
+                }
             }
 
             if (plainSelect.getHaving() != null && plainSelect.getGroupBy() == null
