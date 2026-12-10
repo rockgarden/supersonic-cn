@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm, Tooltip } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -8,7 +8,7 @@ import { getOrganizationTree } from '@/components/SelectPartner/service';
 import PermissionCreateDrawer from './PermissionCreateDrawer';
 import { findDepartmentTree } from '@/pages/SemanticModel/utils';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const PermissionTable: React.FC<Props> = ({}) => {
   const { APP_TARGET } = process.env;
@@ -41,7 +41,7 @@ const PermissionTable: React.FC<Props> = ({}) => {
   const actionRef = useRef<ActionType>();
 
   const queryListData = async () => {
-    const { code, data } = await getGroupAuthInfo(modelId);
+    const { code, data } = await getGroupAuthInfo(modelId!);
     if (code === 200) {
       setIntentionList(data);
       return;

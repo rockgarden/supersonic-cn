@@ -17,6 +17,7 @@ import {
 import { isFunction } from 'lodash';
 import FullScreen from '@/components/FullScreen';
 import SqlEditor from '@/components/SqlEditor';
+import { escapeHtml } from '@/utils/utils';
 import type { TaskResultItem, TaskResultColumn } from '../data';
 import { executeSql } from '@/pages/SemanticModel/service';
 
@@ -353,7 +354,7 @@ const SqlDetail: React.FC<IProps> = ({
             className={styles.sqlResultLog}
             dangerouslySetInnerHTML={{
               __html: taskLog ? (
-                taskLog.replace(/\r\n/g, '<br/>').replace(/\t/g, '&nbsp;&nbsp;&nbsp;&nbsp;')
+                escapeHtml(taskLog).replace(/\r\n/g, '<br/>').replace(/\t/g, '&nbsp;&nbsp;&nbsp;&nbsp;')
               ) : (
                 <></>
               ),
@@ -469,7 +470,7 @@ const SqlDetail: React.FC<IProps> = ({
       </div>
       <SplitPane
         split="horizontal"
-        onChange={(size) => {
+        onChange={(size: any) => {
           setEditorSize(size);
         }}
       >

@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm, Drawer } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -10,7 +10,7 @@ import { getDatabaseList, deleteDatabase } from '../../service';
 
 import moment from 'moment';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const DatabaseTable: React.FC<Props> = ({}) => {
   const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);

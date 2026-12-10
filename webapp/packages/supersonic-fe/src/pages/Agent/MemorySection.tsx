@@ -217,11 +217,7 @@ const MemorySection = ({ agentId }: Props) => {
   };
 
   const loadMemoryList = async (
-    {
-      filtersValue,
-      current,
-      pageSize,
-    }: { filtersValue?: any; current?: number; pageSize?: number } = {},
+    { filtersValue, current, pageSize }: { filtersValue?: any; current?: number; pageSize?: number } = {},
     sort?: any,
   ) => {
     if (!agentId) {
@@ -237,7 +233,8 @@ const MemorySection = ({ agentId }: Props) => {
     };
 
     if (sort) {
-      const target = Object.entries(sort)[0];
+      const entries = Object.entries(sort as any) as [string, any][];
+      const target = entries[0];
       if (target) {
         const [sortKey, sortValue] = target;
         if (sortKey && sortValue) {
@@ -253,14 +250,14 @@ const MemorySection = ({ agentId }: Props) => {
       agentId,
       chatMemoryFilter: filtersValue || filters,
       current: current || 1,
-      pageSize,
+      pageSize: pageSize || 10,
       ...sortParams,
     });
     setLoading(false);
-    const { list, total, pageNum } = res.data;
+    const { list, total, pageNum } = res.data as any;
     setDataSource(list);
     setPagination({
-      pageSize,
+      pageSize: pageSize || 10,
       current: pageNum,
       total,
     });

@@ -3,10 +3,6 @@ import moment from 'moment';
 import { DateRangeType } from '@/components/MDatePicker/type';
 import { IDataSource } from './data';
 
-const getRunningEnv = () => {
-  return window.location.pathname.includes('/chatSetting/') ? 'chat' : 'semantic';
-};
-
 export function getDomainList(): Promise<any> {
   return request.get(`${process.env.API_BASE_URL}domain/getDomainList`);
 }
@@ -181,6 +177,24 @@ export function getMetricTags(): Promise<any> {
   return request.get(`${process.env.API_BASE_URL}metric/getMetricTags`);
 }
 
+export function queryRemarks(data: any): Promise<any> {
+  return request.post(`${process.env.API_BASE_URL}metric/queryMetricDataRemark`, {
+    data,
+  });
+}
+
+export function deleteMetricDataRemark(id: any): Promise<any> {
+  return request(`${process.env.API_BASE_URL}metric/deleteMetricDataRemark/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export function insertOrUpdateMetircDataRemark(data: any): Promise<any> {
+  return request.post(`${process.env.API_BASE_URL}metric/insertOrUpdateMetricDataRemark`, {
+    data,
+  });
+}
+
 export function getMetricData(metricId: string | number): Promise<any> {
   return request.get(`${process.env.API_BASE_URL}metric/getMetric/${metricId}`);
 }
@@ -290,7 +304,7 @@ export function createOrUpdateModelRela(data: any): Promise<any> {
 
 export function deleteModelRela(id: any): Promise<any> {
   if (!id) {
-    return;
+    return Promise.resolve({});
   }
   return request(`${process.env.API_BASE_URL}modelRela/${id}`, {
     method: 'DELETE',
@@ -480,7 +494,7 @@ export function getUnAvailableItem(data: any): Promise<any> {
 
 export function getModelDetail(data: any): Promise<any> {
   if (!data.modelId) {
-    return {};
+    return Promise.resolve({});
   }
   return request.get(`${process.env.API_BASE_URL}model/getModel/${data.modelId}`);
 }

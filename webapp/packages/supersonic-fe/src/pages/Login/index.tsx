@@ -1,4 +1,4 @@
-// import type { FC } from 'react';
+import React, { useState } from 'react';
 import styles from './style.less';
 import { Button, Form, Input, message, Space } from 'antd';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
@@ -7,20 +7,18 @@ import RegisterForm from './components/RegisterForm';
 import { ROUTE_AUTH_CODES } from '../../../config/routes';
 import S2Icon, { ICON } from '@/components/S2Icon';
 import LogoRMark from '@/components/LogoRMark';
-import React, { useState } from 'react';
 import { useForm } from 'antd/lib/form/Form';
 import type { RegisterFormDetail } from './components/types';
 import { postUserLogin, userRegister } from './services';
 import { AUTH_TOKEN_KEY } from '@/common/constants';
 import { queryCurrentUser } from '@/services/user';
 import { history, useModel } from '@umijs/max';
-import CryptoJS from 'crypto-js';
 import { encryptPassword } from '@/utils/utils';
 
 const { Item } = Form;
 const LoginPage: React.FC = () => {
   const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);
-  const encryptKey = CryptoJS.enc.Utf8.parse('supersonic@2024');
+  const encryptKey = 'supersonic@2024';
   const [form] = useForm();
   const { initialState = {}, setInitialState } = useModel('@@initialState');
   // 通过用户信息进行登录
@@ -35,7 +33,7 @@ const LoginPage: React.FC = () => {
           staffName: queryUserData.staffName || queryUserData.name,
         };
         const authCodes = Array.isArray(initialState?.authCodes) ? initialState?.authCodes : [];
-        if (queryUserData.superAdmin) {
+        if ((queryUserData as any).superAdmin) {
           authCodes.push(ROUTE_AUTH_CODES.SYSTEM_ADMIN);
         }
         setInitialState({ ...initialState, currentUser, authCodes });
@@ -69,9 +67,6 @@ const LoginPage: React.FC = () => {
   };
 
   // 相应注册按钮
-  const handleRegisterBtn = () => {
-    setCreateModalVisible(true);
-  };
 
   // // 忘记密码弹窗确定响应
   // const handleForgetPwd = async (values: RegisterFormDetail) => {

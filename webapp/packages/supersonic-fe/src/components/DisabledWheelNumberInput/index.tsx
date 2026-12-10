@@ -10,7 +10,7 @@ const DisabledWheelNumberInput: React.FC<any> = ({ ...rest }) => {
     }
   }, []);
 
-  const handleWheel = (event) => {
+  const handleWheel = (event: any) => {
     event.stopPropagation();
     event.preventDefault();
   };

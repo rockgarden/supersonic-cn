@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Input, Space, Tag, Divider } from 'antd';
-import { ProTable } from '@ant-design/pro-components';
-import { ProCard } from '@ant-design/pro-components';
+import { ProTable, ProCard } from '@ant-design/pro-components';
+import type { ActionType } from '@ant-design/pro-components';
 import SqlEditor from '@/components/SqlEditor';
 
 import FormLabelRequire from './FormLabelRequire';
@@ -79,7 +79,9 @@ const MetricMeasuresFormTable: React.FC<Props> = ({
     if (measuresParams?.measures) {
       setSelectedKeys(measuresParams.measures.map((item: ISemantic.IMeasure) => item.bizName));
     }
-    typeParams?.expr && setExprString(typeParams.expr);
+    if (typeParams?.expr) {
+      setExprString(typeParams.expr);
+    }
   }, [measuresParams, typeParams?.expr]);
 
 

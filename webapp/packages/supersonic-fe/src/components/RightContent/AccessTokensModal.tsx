@@ -1,14 +1,12 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useState } from 'react';
-import { Button, Form, Input, message, Modal, Table } from 'antd';
-import { useBoolean, useDynamicList, useRequest } from 'ahooks';
+import React, { forwardRef, useImperativeHandle, useState } from 'react';
+import { Button, message, Modal } from 'antd';
+import { useBoolean } from 'ahooks';
 import {
-  changePassword,
   generateAccessToken,
   getUserAccessTokens,
   removeAccessToken,
 } from '@/services/user';
-import { encryptPassword, encryptKey, copyText } from '@/utils/utils';
-import { API } from '@/services/API';
+import { copyText } from '@/utils/utils';
 import { EditableProTable, ProColumns } from '@ant-design/pro-components';
 import { CopyOutlined } from '@ant-design/icons';
 
@@ -62,18 +60,18 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
       formItemProps: {
         rules: [{ required: true, message: '此项为必填项' }],
       },
-      editable: (text, record, index) => !!record.toBeSaved,
+      editable: (text, record) => !!record.toBeSaved,
     },
     {
       title: '访问令牌',
       dataIndex: 'token',
       width: '25%',
-      formItemProps: (form, { rowIndex }) => {
+      formItemProps: () => {
         return {
           rules: [{ required: true, message: '此项为必填项' }],
         };
       },
-      render: (text, record, index) => {
+      render: (text, record) => {
         // 脱敏处理, 点击图标可完整token
         return record.toBeSaved ? (
           text
@@ -102,7 +100,7 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
       formItemProps: {
         rules: [{ required: true, message: '此项为必填项' }],
       },
-      editable: (text, record, index) => !!record.toBeSaved,
+      editable: (text, record) => !!record.toBeSaved,
     },
     {
       title: '创建时间',
@@ -115,7 +113,7 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
       title: '操作',
       valueType: 'option',
       width: '15%',
-      render: (text, record, _, action) => [
+      render: (text, record) => [
         <a
           key="delete"
           onClick={() => {
@@ -173,7 +171,7 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
         onChange={setDataSource}
         editable={{
           type: 'single',
-          onSave: async (rowKey, data, row) => {
+          onSave: async (rowKey, data) => {
             await generateAccessToken({
               name: data.name!,
               expireTime: new Date(data.expireDate!).getTime() - new Date().getTime(),

@@ -12,7 +12,7 @@ type InitContextMenuProps = {
 export const getMenuConfig = (props?: InitContextMenuProps) => {
   const { onMenuClick } = props || {};
   return {
-    getContent(evt) {
+    getContent(evt: any) {
       const nodeData = evt?.item?._cfg?.model;
       const { name, nodeType } = nodeData as any;
       if (nodeData) {
@@ -46,7 +46,7 @@ export const getMenuConfig = (props?: InitContextMenuProps) => {
       }
       return `<div>当前节点信息获取失败</div>`;
     },
-    handleMenuClick(target, item) {
+    handleMenuClick(target: any, item: any) {
       const targetKey = target.getAttribute('key') || '';
       onMenuClick?.(targetKey, item);
     },

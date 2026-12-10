@@ -22,7 +22,6 @@ const MetricTrendDimensionFilterContainer: React.FC<Props> = ({
   modelId,
   periodDate,
   afterSolt,
-  value,
   onChange,
 }) => {
   const [filterData, setFilterData] = useState<FormData[]>([]);

@@ -183,7 +183,7 @@ const DetailModal: React.FC<Props> = ({ detail, onSubmit, onCancel }) => {
       return;
     }
     const res = await getDataSetSchema(value);
-    setDataSetDimensionList({ ...dataSetDimensionList, [value]: res.data.dimensions });
+    setDataSetDimensionList({ ...dataSetDimensionList, [value]: (res.data as any).dimensions });
   };
 
   const getDataSetList = () => {

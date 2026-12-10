@@ -4,5 +4,15 @@
 .history
 public
 dist
+supersonic-webapp
 .umi
 mock
+# 已被上游禁用的 XFlow 流程编辑器（依赖 @antv/xflow，已从 package.json 移除）
+/src/pages/SemanticModel/HeadlessFlows
+/src/pages/SemanticModel/SemanticFlows
+# 自动生成的 iconfont 资源
+/src/components/S2Icon/iconfont.js
+# 遗留测试文件（无任何引用）
+/src/pages/SemanticModel/SemanticGraph/test.tsx
+# 无任何引用的遗留组件
+/src/pages/SemanticModel/Metric/components/MetricInfoCreateSqlConfig.tsx

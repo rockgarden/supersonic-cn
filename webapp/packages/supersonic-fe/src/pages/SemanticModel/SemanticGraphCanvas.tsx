@@ -1,17 +1,12 @@
 // import { Radio } from 'antd';
-import React, { useState } from 'react';
-import { connect } from '@umijs/max';
+import React from 'react';
 import styles from './components/style.less';
-import type { StateType } from './model';
-import { SemanticNodeType } from './enum';
 // import SemanticFlow from './SemanticFlows';
 import SemanticGraph from './SemanticGraph';
 
-type Props = {
+type Props = Record<string, never>;
 
-};
-
-const SemanticGraphCanvas: React.FC<Props> = ({  }) => {
+const SemanticGraphCanvas: React.FC<Props> = ({ }) => {
   // const [graphShowType, setGraphShowType] = useState<SemanticNodeType>(SemanticNodeType.DIMENSION);
 
   return (

@@ -1,13 +1,12 @@
-import { message } from 'antd';
+﻿import { message } from 'antd';
 import React, { useState, useEffect } from 'react';
 import { useModel } from '@umijs/max';
-import type { StateType } from '../../model';
 import { getDomainExtendConfig, addDomainExtend, editDomainExtend } from '../../service';
 import { ProCard } from '@ant-design/pro-components';
 
 import TextAreaCommonEditList from '../../components/CommonEditList/TextArea';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const RecommendedQuestionsSection: React.FC<Props> = ({}) => {
   const modelModel = useModel('SemanticModel.modelData');

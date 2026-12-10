@@ -1,4 +1,4 @@
-import React, { forwardRef, useImperativeHandle, useState, useEffect } from 'react';
+import { forwardRef, useImperativeHandle, useState, useEffect } from 'react';
 import type { Ref } from 'react';
 import type { RadioChangeEvent } from 'antd';
 import { QuestionCircleOutlined } from '@ant-design/icons';
@@ -57,7 +57,7 @@ type Props = {
   disabledAdvanceSetting?: boolean;
 };
 
-const DynamicDate: React.FC<Props> = forwardRef(
+const DynamicDate = forwardRef(
   (
     {
       initialValues,
@@ -154,12 +154,14 @@ const DynamicDate: React.FC<Props> = forwardRef(
       return initialValues?.dynamicAdvancedConfigType;
     };
     const initAdvancedPanelFormData = () => {
-      let defaultConfig = {
-        [DynamicAdvancedConfigType.LAST]: {
-          number: 1,
-          periodType: dateRangeTypeExchangeDatePeriodTypeMap[dateRangeTypeProps],
-          includesCurrentPeriod: false,
-        },
+      const lastConfig = {
+        number: 1,
+        periodType: dateRangeTypeExchangeDatePeriodTypeMap[dateRangeTypeProps],
+        includesCurrentPeriod: false,
+      };
+      let defaultConfig: any = {
+        [DynamicAdvancedConfigType.LATEST]: lastConfig,
+        [DynamicAdvancedConfigType.LAST]: lastConfig,
         [DynamicAdvancedConfigType.HISTORY]: {
           number: 1,
           periodType: dateRangeTypeExchangeDatePeriodTypeMap[dateRangeTypeProps],
@@ -524,7 +526,7 @@ const DynamicDate: React.FC<Props> = forwardRef(
                             return current && current > dayjs().endOf('day');
                           }}
                           picker={DateRangeTypeToPickerMap[dateRangeTypeProps]}
-                          onChange={(date, dateString) => {
+                          onChange={(date) => {
                             if (!date) {
                               return;
                             }

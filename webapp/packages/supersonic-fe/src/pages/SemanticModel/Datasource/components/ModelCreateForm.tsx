@@ -33,6 +33,7 @@ export type CreateFormProps = {
   onDataBaseTableChange?: (tableName: string) => void;
   onDataSourceBtnClick?: () => void;
   onOpenDataSourceEdit?: () => void;
+  children?: React.ReactNode;
 };
 const { Step } = Steps;
 
@@ -549,7 +550,7 @@ const ModelCreateForm: React.FC<CreateFormProps> = ({
     const { code, data, msg } = await getColumns(databaseId, catalog, dbName, tableName);
     if (code === 200) {
       const list = data || [];
-      const columns = list.map((item: any, index: number) => {
+      const columns = list.map((item: any) => {
         const { dataType, columnName, comment } = item;
         return {
           comment,

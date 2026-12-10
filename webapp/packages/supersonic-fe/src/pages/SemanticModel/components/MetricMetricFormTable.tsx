@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Tag, Space } from 'antd';
-import { ProTable } from '@ant-design/pro-components';
-import { ProCard } from  '@ant-design/pro-components';
+import { ProTable, ProCard } from '@ant-design/pro-components';
+import type { ActionType } from '@ant-design/pro-components';
 import SqlEditor from '@/components/SqlEditor';
 import FormLabelRequire from './FormLabelRequire';
 import styles from './style.less';
@@ -90,7 +90,7 @@ const MetricMetricFormTable: React.FC<Props> = ({
     onFieldChange(metrics);
   };
 
-  const rowSelection = {
+  const rowSelection: any = {
     selectedRowKeys: selectedKeys,
     onSelect: (record: ISemantic.IMeasure, selected: boolean) => {
       const updateKeys = { ...selectedKeysMap, [record.bizName]: selected };

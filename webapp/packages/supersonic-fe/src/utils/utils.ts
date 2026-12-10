@@ -16,6 +16,26 @@ export function copyText(str: string) {
   return message.success('复制成功');
 }
 
+/** 转义 HTML 特殊字符，用于在 dangerouslySetInnerHTML 前防止 XSS 注入 */
+export function escapeHtml(str: string): string {
+  return str.replace(/[&<>"']/g, (match) => {
+    switch (match) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      case "'":
+        return '&#39;';
+      default:
+        return match;
+    }
+  });
+}
+
 export function mapToOptions(map: Map<string | number, string>) {
   return [...map].map((item) => ({
     value: item[0],
@@ -414,7 +434,7 @@ export function traverseTree(treeData: any[], callback: (node: any) => void) {
   return treeData;
 }
 
-export function traverseRoutes(routes, env: string, result: any[] = []) {
+export function traverseRoutes(routes: any, env: string, result: any[] = []) {
   if (!Array.isArray(routes)) {
     return result;
   }

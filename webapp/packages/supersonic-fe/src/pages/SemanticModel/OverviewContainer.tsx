@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { useParams, useModel, Outlet } from '@umijs/max';
 import DomainListTree from './components/DomainList';
 import styles from './components/style.less';
@@ -6,7 +6,7 @@ import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { ISemantic } from './data';
 import { toDomainList } from '@/pages/SemanticModel/utils';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const OverviewContainer: React.FC<Props> = ({}) => {
   const defaultTabKey = 'overview';
@@ -44,7 +44,7 @@ const OverviewContainer: React.FC<Props> = ({}) => {
   }, [selectDomainId]);
 
   const queryModelList = async () => {
-    await MrefreshModelList(selectDomainId);
+    await MrefreshModelList(selectDomainId!);
   };
 
   return (

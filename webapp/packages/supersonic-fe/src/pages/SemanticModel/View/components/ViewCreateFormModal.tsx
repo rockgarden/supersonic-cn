@@ -40,7 +40,7 @@ const ViewCreateFormModal: React.FC<ModelCreateFormModalProps> = ({
     currentModel: modelList[0]?.id,
   });
 
-  const [queryType, setQueryType] = useState<string>('METRIC');
+  const [queryType] = useState<string>('METRIC');
 
   const [saveLoading, setSaveLoading] = useState<boolean>(false);
   const [dimensionLoading, setDimensionLoading] = useState<boolean>(false);
@@ -269,7 +269,6 @@ const ViewCreateFormModal: React.FC<ModelCreateFormModalProps> = ({
         initialValues={{
           ...formVals,
         }}
-        onValuesChange={(value, values) => {}}
         className={styles.form}
       >
         {renderContent()}

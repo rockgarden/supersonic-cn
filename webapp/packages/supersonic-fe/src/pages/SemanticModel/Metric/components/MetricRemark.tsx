@@ -163,7 +163,7 @@ const MetricRemark: React.FC<Props> = ({ metricId }) => {
           request={queryRemarkData}
           tableDataSource={remarkData}
           columnList={remarkColumns}
-          onDataSourceChange={(tableData) => { }}
+          onDataSourceChange={() => { }}
           pagination={{
             ...remarkPagination,
             onChange: (page: number) => {

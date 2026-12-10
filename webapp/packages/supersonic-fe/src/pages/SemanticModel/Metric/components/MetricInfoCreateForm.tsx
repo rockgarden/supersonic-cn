@@ -48,7 +48,6 @@ import {
 import { InfoCircleOutlined } from '@ant-design/icons';
 import { MetricSettingKey, MetricSettingWording } from '../constants';
 import { ISemantic } from '../../data';
-import { history } from '@umijs/max';
 import { toDomainList, toModelList } from '@/pages/SemanticModel/utils';
 import globalStyles from '@/global.less';
 import ManualCorrectionLock, {
@@ -291,7 +290,6 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
       bizName,
       description,
       sensitiveLevel,
-      typeParams,
       isTag,
       dataFormat,
       dataFormatType,

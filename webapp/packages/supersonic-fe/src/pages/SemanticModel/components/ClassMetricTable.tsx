@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+import type { ActionType } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm, Input, Select, Tag } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -152,7 +152,7 @@ const ClassMetricTable: React.FC<Props> = ({ onEmptyMetricData }) => {
     },
   });
 
-  const columns: ProColumns[] = [
+  const columns: any[] = [
     {
       dataIndex: 'id',
       title: 'ID',
@@ -186,7 +186,7 @@ const ClassMetricTable: React.FC<Props> = ({ onEmptyMetricData }) => {
       dataIndex: 'isTag',
       title: '是否标签',
       hideInTable: !!!process.env.SHOW_TAG,
-      render: (isTag) => {
+      render: (isTag: any) => {
         switch (isTag) {
           case 0:
             return '否';
@@ -202,7 +202,7 @@ const ClassMetricTable: React.FC<Props> = ({ onEmptyMetricData }) => {
       title: '是否发布',
       // width: 90,
       search: false,
-      render: (isPublish) => {
+      render: (isPublish: any) => {
         switch (isPublish) {
           case 0:
             return '否';
@@ -237,7 +237,7 @@ const ClassMetricTable: React.FC<Props> = ({ onEmptyMetricData }) => {
       valueType: 'option',
       fixed: 'right',
       width: 150,
-      render: (_, record) => {
+      render: (_: any, record: any) => {
         return (
           <Space className={styles.ctrlBtnContainer}>
             <Button
@@ -460,7 +460,7 @@ const ClassMetricTable: React.FC<Props> = ({ onEmptyMetricData }) => {
             key="create"
             type="primary"
             onClick={() => {
-              toMetricEditPage(selectDomainId, modelId!, 0);
+              toMetricEditPage(selectDomainId!, modelId!, 0);
               // setMetricItem(undefined);
               // setCreateModalVisible(true);
             }}

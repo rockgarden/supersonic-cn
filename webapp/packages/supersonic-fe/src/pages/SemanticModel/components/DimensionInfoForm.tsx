@@ -1,6 +1,6 @@
-import React, { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
+import { useState, useEffect, forwardRef, useImperativeHandle } from 'react';
 import type { Ref } from 'react';
-import { Button, Form, Input, Select, Row, Col, Space, Tooltip, Switch } from 'antd';
+import { Button, Form, Input, Select, Space, Tooltip, Switch } from 'antd';
 import { SENSITIVE_LEVEL_OPTIONS, TAG_DEFINE_TYPE, MANUAL_CORRECTION_KEYS } from '../constant';
 import { formLayout } from '@/components/FormHelper/utils';
 import SqlEditor from '@/components/SqlEditor';
@@ -32,7 +32,7 @@ export type CreateFormProps = {
   modelId: number;
   domainId: number;
   dimensionItem?: ISemantic.IDimensionItem;
-  onCancel: () => void;
+  onCancel?: () => void;
   onSubmit?: (values?: any) => void;
 };
 
@@ -41,9 +41,9 @@ const { Option } = Select;
 
 const { TextArea } = Input;
 
-const DimensionInfoForm: React.FC<CreateFormProps> = forwardRef(
+const DimensionInfoForm = forwardRef(
   (
-    { modelId, domainId, dimensionItem, onSubmit: handleUpdate }: CreateFormProps,
+    { modelId, domainId, dimensionItem }: CreateFormProps,
     ref: Ref<any>,
   ) => {
     const isEdit = !!dimensionItem?.id;

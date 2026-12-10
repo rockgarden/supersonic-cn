@@ -23,10 +23,11 @@ const formDefaultValue = {
   timeMode: 'LAST',
 };
 
-const DefaultSettingForm: ForwardRefRenderFunction<any, Props> = (
-  { metricList, dimensionList, formData, chatConfigType, form },
-  ref,
-) => {
+const DefaultSettingForm: ForwardRefRenderFunction<any, Props> = ({
+  formData,
+  chatConfigType,
+  form,
+}) => {
   // const [dataItemListOptions, setDataItemListOptions] = useState<any>([]);
 
   const initData = () => {

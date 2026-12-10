@@ -1,8 +1,8 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm, Input, Tag, Select } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
-import { useModel, history } from '@umijs/max';
+import { useModel } from '@umijs/max';
 import { StatusEnum, SemanticNodeType } from '../enum';
 import { SENSITIVE_LEVEL_ENUM, SENSITIVE_LEVEL_OPTIONS, TAG_DEFINE_TYPE } from '../constant';
 import {
@@ -22,7 +22,7 @@ import BatchSensitiveLevelModal from '@/components/BatchCtrlDropDownButton/Batch
 import { toDimensionEditPage } from '@/pages/SemanticModel/utils';
 import styles from './style.less';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const ClassDimensionTable: React.FC<Props> = ({}) => {
   const domainModel = useModel('SemanticModel.domainData');
@@ -147,13 +147,13 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
       url: '/model/dimension/:domainId/:modelId/:indicatorId',
       onNameClick: (record) => {
         const { id } = record;
-        toDimensionEditPage(domainId, modelId!, id);
+        toDimensionEditPage(domainId!, modelId!, id);
         return false;
       },
     },
   });
 
-  const columns: ProColumns[] = [
+  const columns: any[] = [
     {
       dataIndex: 'id',
       title: 'ID',
@@ -187,7 +187,7 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
       title: '是否标签',
       // width: 90,
       hideInTable: !!!process.env.SHOW_TAG,
-      render: (isTag) => {
+      render: (isTag: any) => {
         switch (isTag) {
           case 0:
             return '否';
@@ -223,7 +223,7 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
       valueType: 'option',
       fixed: 'right',
       width: 250,
-      render: (_, record) => {
+      render: (_: any, record: any) => {
         return (
           <Space className={styles.ctrlBtnContainer}>
             <Button
@@ -233,7 +233,7 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
                 // setDimensionItem(record);
                 // setCreateModalVisible(true);
                 const { id } = record;
-                toDimensionEditPage(domainId, modelId!, id);
+                toDimensionEditPage(domainId!, modelId!, id);
               }}
             >
               编辑
@@ -460,10 +460,10 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
 
       {createModalVisible && (
         <DimensionInfoModal
-          modelId={modelId}
-          domainId={domainId}
+          modelId={modelId!}
+          domainId={domainId!}
           bindModalVisible={createModalVisible}
-          dimensionItem={dimensionItem}
+          dimensionItem={dimensionItem!}
           dataSourceList={dataSourceList}
           onSubmit={() => {
             setCreateModalVisible(false);
@@ -480,7 +480,7 @@ const ClassDimensionTable: React.FC<Props> = ({}) => {
         <DimensionValueSettingModal
           dimensionValueSettingList={dimensionValueSettingList}
           open={dimensionValueSettingModalVisible}
-          dimensionItem={dimensionItem}
+          dimensionItem={dimensionItem!}
           onCancel={() => {
             MrefreshDimensionList({ modelId });
 

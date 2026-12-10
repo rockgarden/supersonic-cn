@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Space, Popconfirm, Spin } from 'antd';
 import MetricAddClass from './components/MetricAddClass';
@@ -23,7 +23,7 @@ import { ISemantic } from '../data';
 import BatchCtrlDropDownButton from '@/components/BatchCtrlDropDownButton';
 import { ColumnsConfig } from '../components/TableColumnRender';
 
-type Props = {};
+type Props = Record<string, never>;
 
 type QueryMetricListParams = {
   id?: string;
@@ -293,11 +293,13 @@ const ClassMetricTable: React.FC<Props> = ({}) => {
     type: string;
   }) => {
     const { sensitiveLevel, type, showFilter } = filterParams;
-    const params: QueryMetricListParams = { ...filterParams };
+    const params: QueryMetricListParams = { ...filterParams } as any;
     const sensitiveLevelValue = sensitiveLevel?.[0];
     const showFilterValue = showFilter?.[0];
     const typeValue = type?.[0];
-    showFilterValue ? (params[showFilterValue] = true) : null;
+    if (showFilterValue) {
+      params[showFilterValue] = true;
+    }
     params.sensitiveLevel = sensitiveLevelValue;
     params.type = typeValue;
     setFilterParams(params);

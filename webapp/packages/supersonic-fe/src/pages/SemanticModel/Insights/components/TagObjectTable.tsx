@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -11,7 +11,7 @@ import styles from '../style.less';
 import { ISemantic } from '../../data';
 import { ColumnsConfig } from '../../components/TableColumnRender';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const TagObjectTable: React.FC<Props> = ({}) => {
   const domainModel = useModel('SemanticModel.domainData');
@@ -167,7 +167,7 @@ const TagObjectTable: React.FC<Props> = ({}) => {
       />
       {createModalVisible && (
         <TagObjectCreateForm
-          domainId={selectDomainId}
+          domainId={selectDomainId!}
           createModalVisible={createModalVisible}
           tagItem={tagItem}
           onSubmit={() => {

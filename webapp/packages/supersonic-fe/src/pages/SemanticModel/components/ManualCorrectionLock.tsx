@@ -1,7 +1,9 @@
 import React from 'react';
 import { Button, Checkbox, Form, Tooltip } from 'antd';
-import type { FormInstance, NamePath } from 'antd/lib/form';
+import type { FormInstance } from 'antd/lib/form';
 import { LockOutlined, UnlockOutlined } from '@ant-design/icons';
+
+type NamePath = string | number | (string | number)[];
 
 type Props = {
   form: FormInstance;

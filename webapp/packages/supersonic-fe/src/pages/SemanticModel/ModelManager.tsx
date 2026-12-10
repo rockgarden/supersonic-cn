@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { history, useParams, useModel } from '@umijs/max';
+﻿import React, { useEffect, useState } from 'react';
+import { useParams, useModel } from '@umijs/max';
 import ModelManagerTab from './components/ModelManagerTab';
 import { toModelList } from '@/pages/SemanticModel/utils';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const ModelManager: React.FC<Props> = ({}) => {
   const defaultTabKey = 'overview';
@@ -22,7 +22,7 @@ const ModelManager: React.FC<Props> = ({}) => {
 
   const initModelConfig = () => {
     const currentMenuKey = menuKey === defaultTabKey ? '' : menuKey;
-    toModelList(selectDomainId, selectModelId!, currentMenuKey);
+    toModelList(selectDomainId!, selectModelId!, currentMenuKey);
     setActiveKey(currentMenuKey);
   };
 
@@ -41,7 +41,7 @@ const ModelManager: React.FC<Props> = ({}) => {
       modelList={modelList}
       onMenuChange={(menuKey) => {
         setActiveKey(menuKey);
-        toModelList(selectDomainId, selectModelId!, menuKey);
+        toModelList(selectDomainId!, selectModelId!, menuKey);
       }}
     />
   );

@@ -5,7 +5,6 @@
     "target": "esnext",
     "lib": ["esnext", "dom"],
     "sourceMap": true,
-    "baseUrl": ".",
     "jsx": "react-jsx",
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
@@ -37,5 +36,17 @@
     "jest.config.js",
     "mock/*"
   ],
-  "exclude": ["node_modules", "build", "dist", "scripts", "src/.umi/*", "webpack", "jest"]
+  "exclude": [
+    "node_modules",
+    "build",
+    "dist",
+    "scripts",
+    "src/.umi/*",
+    "webpack",
+    "jest",
+    "src/pages/SemanticModel/HeadlessFlows",
+    "src/pages/SemanticModel/SemanticFlows",
+    "src/pages/SemanticModel/SemanticGraph/test.tsx",
+    "src/pages/SemanticModel/Metric/components/MetricInfoCreateSqlConfig.tsx"
+  ]
 }

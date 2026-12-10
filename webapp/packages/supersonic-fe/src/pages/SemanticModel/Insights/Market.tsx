@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Space, Popconfirm } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -13,7 +13,7 @@ import { ISemantic } from '../data';
 import BatchCtrlDropDownButton from '@/components/BatchCtrlDropDownButton';
 import { ColumnsConfig } from '../components/TableColumnRender';
 
-type Props = {};
+type Props = Record<string, never>;
 
 type QueryMetricListParams = {
   id?: string;
@@ -39,8 +39,6 @@ const ClassMetricTable: React.FC<Props> = ({}) => {
   const [tagItem, setTagItem] = useState<ISemantic.ITagItem>();
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [filterParams, setFilterParams] = useState<Record<string, any>>({});
-
-  const [downloadLoading, setDownloadLoading] = useState<boolean>(false);
 
   const [hasAllPermission, setHasAllPermission] = useState<boolean>(true);
 
@@ -146,11 +144,6 @@ const ClassMetricTable: React.FC<Props> = ({}) => {
     } else {
       message.error(msg);
     }
-  };
-
-  const handleMetricEdit = (tagItem: ISemantic.ITagItem) => {
-    setTagItem(tagItem);
-    setCreateModalVisible(true);
   };
 
   const columnsConfig = ColumnsConfig({
@@ -275,7 +268,9 @@ const ClassMetricTable: React.FC<Props> = ({}) => {
     const sensitiveLevelValue = sensitiveLevel?.[0];
     const showFilterValue = showFilter?.[0];
     const typeValue = type?.[0];
-    showFilterValue ? (params[showFilterValue] = true) : null;
+    if (showFilterValue) {
+      params[showFilterValue] = true;
+    }
     params.sensitiveLevel = sensitiveLevelValue;
     params.type = typeValue;
     setFilterParams(params);
@@ -333,7 +328,6 @@ const ClassMetricTable: React.FC<Props> = ({}) => {
           extraNode={
             <BatchCtrlDropDownButton
               key="ctrlBtnList"
-              downloadLoading={downloadLoading}
               onDeleteConfirm={() => {
                 queryBatchDeleteTag(selectedRowKeys);
               }}

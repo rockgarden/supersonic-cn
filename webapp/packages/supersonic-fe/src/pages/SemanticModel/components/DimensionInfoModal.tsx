@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Form, Input, Modal, Select, Row, Col, Space, Tooltip, Switch } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Tooltip, Switch } from 'antd';
 import { SENSITIVE_LEVEL_OPTIONS, TAG_DEFINE_TYPE, MANUAL_CORRECTION_KEYS } from '../constant';
-import { StatusEnum } from '../enum';
 import { formLayout } from '@/components/FormHelper/utils';
 import SqlEditor from '@/components/SqlEditor';
-import InfoTagList from './InfoTagList';
 import { ISemantic } from '../data';
 import {
   DIM_OPTIONS,
@@ -28,7 +26,6 @@ import FieldLabelWithActions from './FieldLabelWithActions';
 import useManualCorrectionGenerate from './useManualCorrectionGenerate';
 
 import { message } from 'antd';
-import { values } from 'lodash';
 
 export type CreateFormProps = {
   modelId: number;
@@ -46,7 +43,6 @@ const { Option } = Select;
 const { TextArea } = Input;
 
 const DimensionInfoModal: React.FC<CreateFormProps> = ({
-  domainId,
   modelId,
   onCancel,
   bindModalVisible,

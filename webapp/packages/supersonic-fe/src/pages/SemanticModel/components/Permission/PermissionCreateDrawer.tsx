@@ -4,7 +4,6 @@ import { ProCard } from '@ant-design/pro-components';
 import { useModel } from '@umijs/max';
 import { createGroupAuth, updateGroupAuth } from '../../service';
 import PermissionCreateForm from './PermissionCreateForm';
-import type { StateType } from '../../model';
 import SqlEditor from '@/components/SqlEditor';
 import { TransType } from '../../enum';
 import DimensionMetricVisibleTransfer from '../Entity/DimensionMetricVisibleTransfer';

@@ -99,7 +99,7 @@ const tRequest: RequestMethodInUmi = (url: any, options: any) => {
 };
 const METHODS = ['get', 'post', 'delete', 'put', 'patch', 'head', 'options', 'rpc'];
 METHODS.forEach((method) => {
-  tRequest[method as keyof RequestMethodInUmi] = (url: any, options: any) => {
+  (tRequest as any)[method] = (url: any, options: any) => {
     return requestMethod(url, {
       ...options,
       method,

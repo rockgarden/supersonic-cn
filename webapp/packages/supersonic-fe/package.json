@@ -120,7 +120,7 @@
     "carlo": "^0.9.46",
     "cross-port-killer": "^1.1.1",
     "detect-installer": "^1.0.1",
-    "eslint": "^7.1.0",
+    "eslint": "^8.57.0",
     "eslint-plugin-chalk": "^1.0.0",
     "eslint-plugin-import": "^2.27.5",
     "express": "^4.17.1",

@@ -1,6 +1,6 @@
 import G6 from '@antv/g6';
 
-const colors = {
+const colors: Record<string, string> = {
   B: '#5B8FF9',
   R: '#F46649',
   Y: '#EEBC20',
@@ -17,7 +17,7 @@ export const flowRectNodeRegister = () => {
     'flow-rect',
     {
       shapeType: 'flow-rect',
-      draw(cfg, group) {
+      draw(cfg: any, group: any) {
         const {
           name = '',
           variableName,
@@ -145,7 +145,7 @@ export const flowRectNodeRegister = () => {
         });
 
         // bottom line background
-        const bottomBackRect = group.addShape('rect', {
+        group.addShape('rect', {
           attrs: {
             x: nodeOrigin.x,
             y: rectBBox.maxY - 4,
@@ -157,7 +157,7 @@ export const flowRectNodeRegister = () => {
         });
 
         // bottom percent
-        const bottomRect = group.addShape('rect', {
+        group.addShape('rect', {
           attrs: {
             x: nodeOrigin.x,
             y: rectBBox.maxY - 4,
@@ -206,13 +206,13 @@ export const flowRectNodeRegister = () => {
         this.drawLinkPoints(cfg, group);
         return rect;
       },
-      update(cfg, item) {
+      update(cfg: any, item: any) {
         const { level, status, name } = cfg;
         const group = item.getContainer();
-        let mask = group.find((ele) => ele.get('name') === 'mask-shape');
-        let maskLabel = group.find((ele) => ele.get('name') === 'mask-label-shape');
+        let mask = group.find((ele: any) => ele.get('name') === 'mask-shape');
+        let maskLabel = group.find((ele: any) => ele.get('name') === 'mask-label-shape');
         if (level === 0) {
-          group.get('children').forEach((child) => {
+          group.get('children').forEach((child: any) => {
             if (child.get('name')?.includes('collapse')) return;
             child.hide();
           });
@@ -242,8 +242,8 @@ export const flowRectNodeRegister = () => {
               // must be assigned in G6 3.3 and later versions. it can be any string you want, but should be unique in a custom item type
               name: 'mask-label-shape',
             });
-            const collapseRect = group.find((ele) => ele.get('name') === 'collapse-back');
-            const collapseText = group.find((ele) => ele.get('name') === 'collapse-text');
+            const collapseRect = group.find((ele: any) => ele.get('name') === 'collapse-back');
+            const collapseText = group.find((ele: any) => ele.get('name') === 'collapse-text');
             collapseRect?.toFront();
             collapseText?.toFront();
           } else {
@@ -254,7 +254,7 @@ export const flowRectNodeRegister = () => {
           maskLabel.animate({ opacity: 1 }, 200);
           return mask;
         } else {
-          group.get('children').forEach((child) => {
+          group.get('children').forEach((child: any) => {
             if (child.get('name')?.includes('collapse')) return;
             child.show();
           });
@@ -275,10 +275,10 @@ export const flowRectNodeRegister = () => {
         }
         this.updateLinkPoints(cfg, group);
       },
-      setState(name, value, item) {
+      setState(name: any, value: any, item: any) {
         if (name === 'collapse') {
           const group = item.getContainer();
-          const collapseText = group.find((e) => e.get('name') === 'collapse-text');
+          const collapseText = group.find((e: any) => e.get('name') === 'collapse-text');
           if (collapseText) {
             if (!value) {
               collapseText.attr({
@@ -298,14 +298,14 @@ export const flowRectNodeRegister = () => {
           [1, 0.5],
         ];
       },
-    },
+    } as any,
     'rect',
   );
 
   G6.registerEdge(
     'flow-cubic',
     {
-      getControlPoints(cfg) {
+      getControlPoints(cfg: any) {
         let controlPoints = cfg.controlPoints; // 指定controlPoints
         if (!controlPoints || !controlPoints.length) {
           const { startPoint, endPoint, sourceNode, targetNode } = cfg;
@@ -327,8 +327,8 @@ export const flowRectNodeRegister = () => {
         }
         return controlPoints;
       },
-      getPath(points) {
-        const path = [];
+      getPath(points: any) {
+        const path: any[] = [];
         path.push(['M', points[0].x, points[0].y]);
         path.push([
           'C',
@@ -341,12 +341,12 @@ export const flowRectNodeRegister = () => {
         ]);
         return path;
       },
-    },
+    } as any,
     'single-line',
   );
 };
 
-const COLLAPSE_ICON = function COLLAPSE_ICON(x, y, r) {
+const COLLAPSE_ICON = function COLLAPSE_ICON(x: number, y: number, r: number) {
   return [
     ['M', x - r, y],
     ['a', r, r, 0, 1, 0, r * 2, 0],
@@ -355,7 +355,7 @@ const COLLAPSE_ICON = function COLLAPSE_ICON(x, y, r) {
     ['L', x - r + 2 * r - 4, y],
   ];
 };
-const EXPAND_ICON = function EXPAND_ICON(x, y, r) {
+const EXPAND_ICON = function EXPAND_ICON(x: number, y: number, r: number) {
   return [
     ['M', x - r, y],
     ['a', r, r, 0, 1, 0, r * 2, 0],
@@ -367,9 +367,9 @@ const EXPAND_ICON = function EXPAND_ICON(x, y, r) {
   ];
 };
 
-export const cardNodeRegister = (graph) => {
+export const cardNodeRegister = (graph: any) => {
   const ERROR_COLOR = '#F5222D';
-  const getNodeConfig = (node) => {
+  const getNodeConfig = (node: any) => {
     if (node.nodeError) {
       return {
         basicColor: ERROR_COLOR,
@@ -401,7 +401,7 @@ export const cardNodeRegister = (graph) => {
   };
 
   const nodeBasicMethod = {
-    createNodeBox: (group, config, w, h, isRoot) => {
+    createNodeBox: (group: any, config: any, w: number, h: number, isRoot: boolean) => {
       /* 最外面的大矩形 */
       const container = group.addShape('rect', {
         attrs: {
@@ -458,7 +458,7 @@ export const cardNodeRegister = (graph) => {
       return container;
     },
     /* 生成树上的 marker */
-    createNodeMarker: (group, collapsed, x, y) => {
+    createNodeMarker: (group: any, collapsed: boolean, x: number, y: number) => {
       group.addShape('circle', {
         attrs: {
           x,
@@ -486,11 +486,11 @@ export const cardNodeRegister = (graph) => {
         name: 'collapse-icon',
       });
     },
-    afterDraw: (cfg, group) => {
+    afterDraw: (cfg: any, group: any) => {
       /* 操作 marker 的背景色显示隐藏 */
-      const icon = group.find((element) => element.get('name') === 'collapse-icon');
+      const icon = group.find((element: any) => element.get('name') === 'collapse-icon');
       if (icon) {
-        const bg = group.find((element) => element.get('name') === 'collapse-icon-bg');
+        const bg = group.find((element: any) => element.get('name') === 'collapse-icon-bg');
         icon.on('mouseenter', () => {
           bg.attr('opacity', 1);
           graph.get('canvas').draw();
@@ -501,13 +501,13 @@ export const cardNodeRegister = (graph) => {
         });
       }
       /* ip 显示 */
-      const ipBox = group.find((element) => element.get('name') === 'ip-box');
+      const ipBox = group.find((element: any) => element.get('name') === 'ip-box');
       if (ipBox) {
         /* ip 复制的几个元素 */
-        const ipLine = group.find((element) => element.get('name') === 'ip-cp-line');
-        const ipBG = group.find((element) => element.get('name') === 'ip-cp-bg');
-        const ipIcon = group.find((element) => element.get('name') === 'ip-cp-icon');
-        const ipCPBox = group.find((element) => element.get('name') === 'ip-cp-box');
+        const ipLine = group.find((element: any) => element.get('name') === 'ip-cp-line');
+        const ipBG = group.find((element: any) => element.get('name') === 'ip-cp-bg');
+        const ipIcon = group.find((element: any) => element.get('name') === 'ip-cp-icon');
+        const ipCPBox = group.find((element: any) => element.get('name') === 'ip-cp-box');
 
         const onMouseEnter = () => {
           ipLine.attr('opacity', 1);
@@ -536,7 +536,7 @@ export const cardNodeRegister = (graph) => {
         ipCPBox.on('click', () => {});
       }
     },
-    setState: (name, value, item) => {
+    setState: (name: any, value: any, item: any) => {
       const hasOpacityClass = [
         'ip-cp-line',
         'ip-cp-bg',
@@ -550,14 +550,14 @@ export const cardNodeRegister = (graph) => {
       graph.setAutoPaint(false);
       if (name === 'emptiness') {
         if (value) {
-          childrens.forEach((shape) => {
+          childrens.forEach((shape: any) => {
             if (hasOpacityClass.indexOf(shape.get('name')) > -1) {
               return;
             }
             shape.attr('opacity', 0.4);
           });
         } else {
-          childrens.forEach((shape) => {
+          childrens.forEach((shape: any) => {
             if (hasOpacityClass.indexOf(shape.get('name')) > -1) {
               return;
             }
@@ -570,7 +570,7 @@ export const cardNodeRegister = (graph) => {
   };
 
   G6.registerNode('card-node', {
-    draw: (cfg, group) => {
+    draw: (cfg: any, group: any) => {
       const config = getNodeConfig(cfg);
       const isRoot = cfg.dataType === 'root';
       const nodeError = cfg.nodeError;
@@ -798,5 +798,5 @@ export const cardNodeRegister = (graph) => {
     },
     afterDraw: nodeBasicMethod.afterDraw,
     setState: nodeBasicMethod.setState,
-  });
+  } as any);
 };

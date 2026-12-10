@@ -1,6 +1,6 @@
 /* eslint-disable */
 
-import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
+import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import AceEditor, { IAceOptions } from 'react-ace';
 import languageTools from 'ace-builds/src-min-noconflict/ext-language_tools';
 import 'ace-builds/src-min-noconflict/ext-searchbox';
@@ -63,7 +63,7 @@ export interface ISqlEditorProps {
  * @param props ISqlEditorProps
  */
 function SqlEditor(props: ISqlEditorProps) {
-  const refEditor = useRef<ReactAce>();
+  const refEditor = useRef<ReactAce>(null);
   const {
     hints = {},
     value,
@@ -190,7 +190,7 @@ function setHintsPopover(hints: ISqlEditorProps['hints']) {
   } = languageTools;
   const customHintsCompleter = {
     identifierRegexps: [/[a-zA-Z_0-9.\-\u00A2-\uFFFF]/],
-    getCompletions: (editor, session, pos, prefix, callback) => {
+    getCompletions: (editor: any, session: any, pos: any, prefix: any, callback: any) => {
       const { tableKeywords, tableColumnKeywords, variableKeywords, columns } =
         formatCompleterFromHints(hints);
       if (prefix[prefix.length - 1] === '.') {
@@ -215,7 +215,7 @@ function setHintsPopover(hints: ISqlEditorProps['hints']) {
   setCompleters(completers);
 }
 
-function formatCompleterFromHints(hints: ISqlEditorProps['hints']) {
+function formatCompleterFromHints(hints: ISqlEditorProps['hints'] = {}) {
   const variableKeywords: ICompleters[] = [];
   const tableKeywords: ICompleters[] = [];
   const tableColumnKeywords: { [tableName: string]: ICompleters[] } = {};
@@ -259,9 +259,9 @@ function genTableColumnKeywords(table: string[], tableName: string) {
 }
 
 function genAliasTableColumnKeywords(
-  editor,
+  editor: any,
   aliasTableName: string,
-  hints: ISqlEditorProps['hints'],
+  hints: ISqlEditorProps['hints'] = {},
 ) {
   const content = editor.getSession().getValue();
   const tableName = Object.keys(hints).find((tableName) => {

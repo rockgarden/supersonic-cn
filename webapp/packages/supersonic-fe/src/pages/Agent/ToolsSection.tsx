@@ -59,7 +59,7 @@ const ToolsSection: React.FC<Props> = ({ currentAgent, onSaveAgent }) => {
     await saveAgent({
       ...currentAgent,
       toolConfig: JSON.stringify(newAgentConfig) as any,
-    });
+    } as AgentType);
     setModalVisible(false);
   };
 
@@ -74,7 +74,7 @@ const ToolsSection: React.FC<Props> = ({ currentAgent, onSaveAgent }) => {
     await saveAgent({
       ...currentAgent,
       toolConfig: JSON.stringify(newAgentConfig) as any,
-    });
+    } as AgentType);
   };
 
   return (

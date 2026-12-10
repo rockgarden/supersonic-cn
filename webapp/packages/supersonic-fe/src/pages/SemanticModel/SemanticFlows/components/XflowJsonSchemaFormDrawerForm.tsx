@@ -14,7 +14,7 @@ export type CreateFormProps = {
   controlMapService: any;
   formSchemaService: any;
   formValueUpdateService: any;
-  selectDomainId:number
+  selectDomainId: number
 };
 
 const XflowJsonSchemaFormDrawerForm: React.FC<CreateFormProps> = (props) => {

@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Space, DatePicker } from 'antd';
-import { DateMode, DateRangeType, DateRangePicker, DateRangeTypeToPickerMap } from './type';
+import {
+  DateMode,
+  DateRangeType,
+  DateRangePicker,
+  DateRangeTypeToPickerMap,
+} from './type';
 import { getDateStrings } from './utils';
 import { DateSettingType, StaticDateSelectMode } from './type';
 import dayjs from 'dayjs';
@@ -21,7 +26,7 @@ const StaticDate: React.FC<Props> = ({
   currentDateSettingType = DateSettingType.STATIC,
   onDateRangeChange,
 }: any) => {
-  const [latestDateMap, setLatestDateMap] = useState<any>({
+  const [latestDateMap] = useState<any>({
     maxPartition: dayjs().format('YYYY-MM-DD'),
   });
 
@@ -35,7 +40,7 @@ const StaticDate: React.FC<Props> = ({
     };
   });
   const [dateRangeValue, setDateRangeValue] = useState<any>([]);
-  const [pickerType, setPickerType] = useState<PickerType>(() => {
+  const [pickerType, setPickerType] = useState<DateRangePicker>(() => {
     if (dateRangeTypeProps) {
       return DateRangeTypeToPickerMap[dateRangeTypeProps as DateRangeType];
     }

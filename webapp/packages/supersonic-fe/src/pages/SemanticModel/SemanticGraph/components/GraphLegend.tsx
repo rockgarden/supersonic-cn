@@ -1,12 +1,11 @@
 import { Space, Checkbox } from 'antd';
-import type { CheckboxValueType } from 'antd/es/checkbox/Group';
 import React, { useState, useEffect } from 'react';
 import styles from '../style.less';
 
 type Props = {
   legendOptions: LegendOptionsItem[];
   value?: string[];
-  onChange?: (ids: CheckboxValueType[]) => void;
+  onChange?: (ids: any[]) => void;
   defaultCheckAll?: boolean;
   [key: string]: any;
 };
@@ -22,7 +21,7 @@ const GraphLegend: React.FC<Props> = ({
   defaultCheckAll = false,
   onChange,
 }) => {
-  const [groupValue, setGroupValue] = useState<CheckboxValueType[]>(value || []);
+  const [groupValue, setGroupValue] = useState<any[]>(value || []);
 
   useEffect(() => {
     if (!defaultCheckAll) {
@@ -47,7 +46,7 @@ const GraphLegend: React.FC<Props> = ({
     setGroupValue(value);
   }, [value]);
 
-  const handleChange = (checkedValues: CheckboxValueType[]) => {
+  const handleChange = (checkedValues: any[]) => {
     setGroupValue(checkedValues);
     onChange?.(checkedValues);
   };

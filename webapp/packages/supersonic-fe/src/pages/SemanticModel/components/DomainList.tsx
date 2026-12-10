@@ -1,6 +1,5 @@
 import { PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { Input, message, Popconfirm, Tooltip, Row, Col, Button, Menu, MenuProps } from 'antd';
-import type { DataNode } from 'antd/lib/tree';
 import { useEffect, useState } from 'react';
 import type { FC } from 'react';
 import { useModel, history } from '@umijs/max';
@@ -16,21 +15,6 @@ type DomainListProps = {
   onCreateDomainBtnClick?: () => void;
   onTreeSelected?: (targetNodeData: ISemantic.IDomainItem) => void;
   onTreeDataUpdate?: () => void;
-};
-
-const projectTreeFlat = (projectTree: DataNode[], filterValue: string): DataNode[] => {
-  let newProjectTree: DataNode[] = [];
-  projectTree.map((item) => {
-    const { children, ...rest } = item;
-    if (String(item.title).includes(filterValue)) {
-      newProjectTree.push({ ...rest });
-    }
-    if (children && children.length > 0) {
-      newProjectTree = newProjectTree.concat(projectTreeFlat(children, filterValue));
-    }
-    return item;
-  });
-  return newProjectTree;
 };
 
 const DomainListTree: FC<DomainListProps> = ({

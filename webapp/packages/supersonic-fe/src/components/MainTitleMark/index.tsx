@@ -1,6 +1,6 @@
-import styles from './style.less';
+﻿import styles from './style.less';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const MainTitleMark: React.FC<Props> = ({}) => {
   return (

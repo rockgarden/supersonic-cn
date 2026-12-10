@@ -1,8 +1,8 @@
 import { useEffect, forwardRef, useImperativeHandle, useState, useRef } from 'react';
 import type { ForwardRefRenderFunction } from 'react';
-import { message, Form, Input, Select, Button, Space, Slider, InputNumber } from 'antd';
+import { message, Form, Input } from 'antd';
 import { saveLlmConfig } from '../../service';
-import { ConfigParametersItem, SystemConfig, dependenciesItem } from '@/pages/System/types';
+import { ConfigParametersItem, dependenciesItem } from '@/pages/System/types';
 import { testLLMConn, getLlmConfig } from '@/services/system';
 import { formLayout } from '@/components/FormHelper/utils';
 
@@ -19,14 +19,14 @@ const TextArea = Input.TextArea;
 const LlmCreateForm: ForwardRefRenderFunction<any, Props> = ({ llmItem, onSubmit }, ref) => {
   const [form] = Form.useForm();
   const [config, setConfig] = useState<any>([]);
-  const [formData, setFormData] = useState<any>({
+  const [formData] = useState<any>({
     config: {
       timeOut: 60,
       provider: 'OPEN_AI',
       temperature: 0,
     },
   });
-  const [testLoading, setTestLoading] = useState<boolean>(false);
+  const [, setTestLoading] = useState<boolean>(false);
 
   useEffect(() => {
     form.resetFields();
@@ -68,7 +68,7 @@ const LlmCreateForm: ForwardRefRenderFunction<any, Props> = ({ llmItem, onSubmit
     if (code === 200 && data) {
       let parameters = data;
       if (llmItem?.config) {
-        parameters = data.map((item) => {
+        parameters = data.map((item: any) => {
           let target = llmItem.config[item.name];
           // 公共表单生成方法中将布尔值转成了字符串，这里需要转换回布尔值 2026-11-10
           if (target === true) {

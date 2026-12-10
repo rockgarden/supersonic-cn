@@ -374,7 +374,7 @@ const AgentForm: React.FC<Props> = ({
   const queryModelTypeList = async (currentAgentChatConfig: any = {}) => {
     const { code, data } = await getLlmModelAppList();
     if (code === 200 && data) {
-      let options = Object.keys(data).map((key: string) => {
+      const options = Object.keys(data).map((key: string) => {
         let config = data[key];
         if (currentAgentChatConfig[key]) {
           config = currentAgentChatConfig[key];

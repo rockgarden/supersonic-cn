@@ -11,8 +11,6 @@ import {
   InputNumber,
   message,
   Result,
-  Row,
-  Col,
   Space,
   Tooltip,
   Tag,
@@ -221,7 +219,10 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
     setClassMeasureList([]);
   };
 
-  const queryDrillDownDimension = async (metricId: number) => {
+  const queryDrillDownDimension = async (metricId?: number) => {
+    if (!metricId) {
+      return [];
+    }
     const { code, data, msg } = await getDrillDownDimension(metricId);
     if (code === 200 && Array.isArray(data)) {
       setDrillDownDimensionsConfig(data);
@@ -261,7 +262,6 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
       bizName,
       description,
       sensitiveLevel,
-      typeParams,
       isTag,
       dataFormat,
       dataFormatType,
@@ -272,7 +272,7 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
       metricDefineByMetricParams,
       metricDefineByFieldParams,
       ext,
-    } = metricItem;
+  } = metricItem || {};
     const isPercent = dataFormatType === 'percent';
     const isDecimal = dataFormatType === 'decimal';
     const initValue = {
@@ -328,7 +328,7 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
     }
     updateFormVal(editInitFormVal);
     form.setFieldsValue(initValue);
-    setDefineType(metricDefineType);
+    setDefineType(metricDefineType ?? METRIC_DEFINE_TYPE.MEASURE);
     setIsPercentState(isPercent);
     setIsDecimalState(isDecimal);
     queryDrillDownDimension(metricItem?.id);
@@ -947,7 +947,7 @@ const MetricInfoCreateForm: React.FC<CreateFormProps> = ({
               dataFormatType: '',
             }}
             onValuesChange={(value, values: any) => {
-              const { isPercent, dataFormatType } = values;
+              const { dataFormatType } = values;
               // if (isPercent !== undefined) {
               //   setIsPercentState(isPercent);
               // }

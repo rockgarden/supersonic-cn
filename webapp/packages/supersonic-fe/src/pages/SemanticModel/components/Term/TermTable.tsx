@@ -1,4 +1,4 @@
-import type { ActionType, ProColumns } from '@ant-design/pro-components';
+﻿import type { ActionType, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { message, Button, Space, Popconfirm, Typography, Input } from 'antd';
 import React, { useRef, useState, useEffect } from 'react';
@@ -13,7 +13,7 @@ import TableHeaderFilter from '@/components/TableHeaderFilter';
 
 const { Paragraph } = Typography;
 
-type Props = {};
+type Props = Record<string, never>;
 
 const TermTable: React.FC<Props> = ({}) => {
   const domainModel = useModel('SemanticModel.domainData');
@@ -145,7 +145,7 @@ const TermTable: React.FC<Props> = ({}) => {
   ];
   const rowSelection = {
     onChange: (selectedRowKeys: React.Key[]) => {
-      setSelectedRowKeys(selectedRowKeys);
+      setSelectedRowKeys(selectedRowKeys as number[]);
     },
   };
 

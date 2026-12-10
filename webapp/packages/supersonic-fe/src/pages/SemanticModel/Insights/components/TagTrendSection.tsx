@@ -23,7 +23,7 @@ const TagTrendSection: React.FC<Props> = ({ tagData }) => {
   const [tagTrendLoading, setTagTrendLoading] = useState<boolean>(false);
 
   const [barData, setBarData] = useState<any[]>([]);
-  const [tableColumnConfig, setTableColumnConfig] = useState<ColumnConfig[]>([]);
+  const [tableColumnConfig, setTableColumnConfig] = useState<any[]>([]);
 
   const queryTagValueDistribution = async (params: any) => {
     setTagTrendLoading(true);
@@ -36,7 +36,7 @@ const TagTrendSection: React.FC<Props> = ({ tagData }) => {
     setTagTrendLoading(false);
     if (code === 200 && Array.isArray(data?.valueDistributionList)) {
       const { valueDistributionList, name } = data;
-      const distributionOptions = valueDistributionList.map((item) => {
+      const distributionOptions = valueDistributionList.map((item: any) => {
         const { valueMap, valueCount } = item;
         return {
           type: valueMap,

@@ -61,9 +61,6 @@ const getCreateFieldName = (type: EnumDataSourceType) => {
 const ModelFieldForm: React.FC<Props> = ({
   fields,
   sql,
-  tagObjectList,
-  tagObjectId,
-  onTagObjectChange,
   onFieldChange,
   onSqlChange,
 }) => {
@@ -102,7 +99,7 @@ const ModelFieldForm: React.FC<Props> = ({
               value={selectTypeValue}
               allowClear
               onChange={(value) => {
-                let defaultParams:any = {};
+                let defaultParams: any = {};
                 if (value === EnumDataSourceType.MEASURES) {
                   defaultParams = {
                     agg: AGG_OPTIONS[AGG_OPTIONS.length - 1].value,

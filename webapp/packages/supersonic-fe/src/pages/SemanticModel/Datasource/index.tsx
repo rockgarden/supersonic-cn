@@ -41,7 +41,7 @@ const DataExploreView: React.FC<Props> = ({ initialValues, onSubmitSuccess }) =>
       <div className={styles.main}>
         <SplitPane
           split="vertical"
-          onChange={(size) => {
+          onChange={(size: any) => {
             localStorage.setItem('exploreRightSize', (size as any)[1]);
           }}
         >

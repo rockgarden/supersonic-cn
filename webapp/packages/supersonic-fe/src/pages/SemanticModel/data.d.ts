@@ -1,4 +1,3 @@
-import { TreeGraphData } from '@antv/g6-core';
 import { StatusEnum } from './enum';
 import { SENSITIVE_LEVEL, TAG_DEFINE_TYPE, METRIC_DEFINE_TYPE } from './constant';
 
@@ -303,6 +302,17 @@ export declare namespace ISemantic {
     isCollect: boolean;
     isPublish: boolean;
     relateDimension?: IRelateDimension;
+    containsPartitionDimensions?: any;
+  }
+
+  interface IMetricRemarkItem {
+    id?: number;
+    metricId?: number;
+    startTime?: string;
+    endTime?: string;
+    product?: string[] | string;
+    remark?: string;
+    editRowId?: string;
   }
 
   interface IMetricTrendColumn {
@@ -415,6 +425,7 @@ export declare namespace ISemantic {
     typeEnum: null;
     sensitiveLevel: SENSITIVE_LEVEL;
     modelId: number;
+    domainId?: number;
     type: string;
     isCollect: boolean;
     hasAdminRes: boolean;

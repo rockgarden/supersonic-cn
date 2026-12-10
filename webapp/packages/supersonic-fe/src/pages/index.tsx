@@ -13,7 +13,7 @@ const stopProgress = () => {
   NProgress.done();
 };
 
-const Page = ({ dom }) => {
+const Page = ({ dom }: { dom: any }) => {
   const [isPending, startTransition] = useTransition();
   const location = useLocation();
 

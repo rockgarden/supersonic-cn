@@ -10,7 +10,7 @@ import styles from './style.less';
 const { Meta } = Card;
 type Props = {
   open: boolean;
-  modelItem: ISemantic.IModelItem;
+  modelItem?: ISemantic.IModelItem;
   onTypeChange?: (type: 'fast' | 'normal') => void;
   onSubmit?: () => void;
   onCancel?: () => void;
@@ -33,7 +33,7 @@ const ClassModelTypeModal: React.FC<Props> = ({
   const [scriptColumns, setScriptColumns] = useState<IDataSource.IExecuteSqlColumn[]>([]);
   const [sqlParams, setSqlParams] = useState<IDataSource.ISqlParamsItem[]>([]);
 
-  const [modelItem, setModelItem] = useState<ISemantic.IModelItem>({});
+  const [modelItem, setModelItem] = useState<ISemantic.IModelItem>({} as any);
 
   useEffect(() => {
     if (!modelBasicItem?.id || !open) {

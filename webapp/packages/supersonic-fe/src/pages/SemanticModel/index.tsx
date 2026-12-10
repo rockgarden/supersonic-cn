@@ -1,11 +1,11 @@
-import { message } from 'antd';
+﻿import { message } from 'antd';
 import React, { useEffect } from 'react';
 import { useParams, useModel, Outlet } from '@umijs/max';
 import { ISemantic } from './data';
 import { getDomainList, getModelDetail } from './service';
 import PageBreadcrumb from './PageBreadcrumb';
 
-type Props = {};
+type Props = Record<string, never>;
 
 const SemanticModel: React.FC<Props> = ({}) => {
   const params: any = useParams();

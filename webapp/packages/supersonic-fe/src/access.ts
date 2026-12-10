@@ -1,6 +1,6 @@
 import { ROUTE_AUTH_CODES } from '../config/routes';
 
-export default function access(params) {
+export default function access(params: any) {
   if (!params) {
     return {};
   }

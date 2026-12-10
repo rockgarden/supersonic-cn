@@ -20,7 +20,7 @@ interface RecordType {
 }
 
 type Props = {
-  metricItem: ISemantic.IMetricItem;
+  metricItem?: ISemantic.IMetricItem;
   relationsInitialValue?: ISemantic.IDrillDownDimensionItem[];
   onChange: (relations: ISemantic.IDrillDownDimensionItem[]) => void;
 };
@@ -42,7 +42,7 @@ const DimensionMetricRelationTableTransfer: React.FC<Props> = ({
   }, [metricItem, relationsInitialValue]);
 
   const queryDimensionList = async () => {
-    const { code, data, msg } = await getDimensionInModelCluster(metricItem?.modelId);
+    const { code, data, msg } = await getDimensionInModelCluster(metricItem?.modelId as number);
     if (code === 200 && Array.isArray(data)) {
       setDimensionList(data);
     } else {
@@ -61,7 +61,7 @@ const DimensionMetricRelationTableTransfer: React.FC<Props> = ({
         key: `${id}`,
       };
     });
-    setTransferData(data);
+    setTransferData(data as any);
   }, [checkedMap, dimensionList]);
 
   useEffect(() => {
@@ -202,7 +202,7 @@ const DimensionMetricRelationTableTransfer: React.FC<Props> = ({
           return false;
         }}
         targetKeys={targetKeys}
-        onChange={(newTargetKeys: string[]) => {
+        onChange={(newTargetKeys: any[]) => {
           setTargetKeys(newTargetKeys);
           handleRealtionChange(newTargetKeys, checkedMap);
         }}

@@ -1,5 +1,7 @@
 import { message } from 'antd';
-import type { FormInstance, NamePath } from 'antd';
+import type { FormInstance } from 'antd';
+
+type NamePath = string | number | (string | number)[];
 
 const DEFAULT_ERROR_MSG = '大语言模型解析异常';
 

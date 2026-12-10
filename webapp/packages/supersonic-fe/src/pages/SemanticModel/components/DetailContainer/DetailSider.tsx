@@ -38,7 +38,7 @@ const DetailSider: React.FC<Props> = ({ detailData, menuList, menuKey, onMenuKey
                 {detailData?.isCollect !== undefined ? (
                   <IndicatorStar indicatorId={detailData?.id} initState={detailData?.isCollect} />
                 ) : (
-                  <div style={{ width: 15 }}></div>
+                  <div style={{ width: 15 }} />
                 )}
 
                 {detailData?.name}

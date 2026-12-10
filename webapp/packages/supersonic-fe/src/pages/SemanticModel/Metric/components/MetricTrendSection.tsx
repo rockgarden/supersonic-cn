@@ -50,7 +50,7 @@ const MetricTrendSection: React.FC<Props> = ({
     dateField: DateFieldMap[DateRangeType.DAY],
     period: DateRangeType.DAY,
   });
-  const [rowNumber, setRowNumber] = useState<number>(5);
+  const [rowNumber] = useState<number>(5);
 
   const [tableColumnConfig, setTableColumnConfig] = useState<ColumnConfig[]>([]);
 
@@ -160,7 +160,7 @@ const MetricTrendSection: React.FC<Props> = ({
                 <Form
                   layout="inline"
                   colon={false}
-                  onValuesChange={(value, values) => {
+                  onValuesChange={(value) => {
                     if (value.key) {
                       return;
                     }

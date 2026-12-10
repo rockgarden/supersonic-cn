@@ -1,7 +1,8 @@
-import { Form, Input, Space, Row, Col, Switch, Select } from 'antd';
+import { Form, Input, Space, Row, Col, Select } from 'antd';
 import StandardFormRow from '@/components/StandardFormRow';
 import TagSelect from '@/components/TagSelect';
 import React, { useEffect, useState, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { SENSITIVE_LEVEL_OPTIONS } from '../../constant';
 import { SearchOutlined } from '@ant-design/icons';
 import DomainTreeSelect from '../../components/DomainTreeSelect';

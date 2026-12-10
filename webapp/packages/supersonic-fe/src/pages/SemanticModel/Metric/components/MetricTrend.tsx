@@ -33,7 +33,6 @@ type Props = {
 
 const TrendChart: React.FC<Props> = ({
   title,
-  tip,
   data,
   fields,
   loading,

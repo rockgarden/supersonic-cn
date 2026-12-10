@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { Modal, Form, Input, message, Button, Space, Radio } from 'antd';
 import { createMemory } from './service';
 import { StatusEnum } from './type';
@@ -72,7 +72,6 @@ const MemorySettingModal: React.FC<CreateFormProps> = ({ onCancel, agentId, open
         {...formLayout}
         form={form}
         layout="vertical"
-        onValuesChange={(value) => {}}
         initialValues={{
           status: StatusEnum.PENDING,
         }}

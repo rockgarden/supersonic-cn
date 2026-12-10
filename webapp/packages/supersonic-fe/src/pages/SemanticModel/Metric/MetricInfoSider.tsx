@@ -21,7 +21,7 @@ const { Text } = Typography;
 type Props = {
   metircData: ISemantic.IMetricItem;
   relationDimensionOptions: { value: string; label: string; modelId: number }[];
-  onNodeChange: (params?: { eventName?: string }) => void;
+  onNodeChange?: (params?: { eventName?: string }) => void;
   onEditBtnClick?: (metircData: any) => void;
   onDimensionRelationBtnClick?: () => void;
   [key: string]: any;
@@ -95,7 +95,7 @@ const MetricInfoSider: React.FC<Props> = ({
             </span>
           </div>
 
-          {isArrayOfValues(metircData?.tags) && (
+          {isArrayOfValues((metircData as any)?.tags) && (
             <div className={styles.item}>
               <span className={styles.itemLable}>别名: </span>
               <span className={styles.itemValue}>

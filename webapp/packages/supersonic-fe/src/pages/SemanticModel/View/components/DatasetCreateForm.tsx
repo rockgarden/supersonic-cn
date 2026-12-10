@@ -1,7 +1,7 @@
 // 文件: D:\code\idea\supersonic-en\webapp\packages\supersonic-fe\src\pages\SemanticModel\View\components\DatasetCreateForm.tsx
 
-import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
-import { Form, Input, Select, Spin, Space, Button, Tooltip, Row, Col } from 'antd';
+import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import { Form, Input, Select, Spin, Space, Button, Tooltip } from 'antd';
 import { InfoCircleOutlined } from '@ant-design/icons';
 import type { Ref } from 'react';
 import styles from '../../components/style.less';
@@ -32,16 +32,16 @@ export type ModelCreateFormModalProps = {
   domainId: number;
   datasetItem: any;
   modelList: ISemantic.IModelItem[];
-  onCancel: () => void;
-  onSubmit: (values: any) => void;
+  onCancel?: () => void;
+  onSubmit?: (values: any) => void;
 };
 
-const DatasetCreateForm: React.FC<ModelCreateFormModalProps> = forwardRef(
+const DatasetCreateForm = forwardRef(
   (
-    { activeKey, datasetItem, domainId, onCancel, onSubmit, modelList }: ModelCreateFormModalProps,
+    { activeKey, datasetItem, domainId, onSubmit, modelList }: ModelCreateFormModalProps,
     ref: Ref<any>,
   ) => {
-    const [saveLoading, setSaveLoading] = useState<boolean>(false);
+    const [, setSaveLoading] = useState<boolean>(false);
     const [dimensionLoading, setDimensionLoading] = useState<boolean>(false);
     const [descLlmLoading, setDescLlmLoading] = useState<boolean>(false);
     const [selectedModelItem, setSelectedModelItem] = useState<ISemantic.IModelItem | undefined>(
@@ -271,7 +271,6 @@ const DatasetCreateForm: React.FC<ModelCreateFormModalProps> = forwardRef(
         <Form
           {...formLayout}
           form={form}
-          onValuesChange={(value, values) => {}}
           className={styles.form}
         >
           {renderContent()}

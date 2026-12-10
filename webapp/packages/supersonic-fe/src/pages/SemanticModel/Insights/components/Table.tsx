@@ -1,10 +1,8 @@
 import { Table } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
-import React, { useEffect, useState } from 'react';
-import moment from 'moment';
+import React from 'react';
 
 type Props = {
-  columnConfig?: ColumnConfig[];
+  columnConfig?: any[];
   dataSource: any;
   loading?: boolean;
 };

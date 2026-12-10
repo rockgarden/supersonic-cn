@@ -10,7 +10,7 @@ type Props = {
 } & { children: React.ReactNode };
 
 const DetailFormWrapper: React.FC<Props> = ({ children, currentMenu, onSave }) => {
-  const [settingKey, setSettingKey] = useState<string>(currentMenu?.key);
+  const [, setSettingKey] = useState<string>(currentMenu?.key);
 
   useEffect(() => {
     if (currentMenu) {

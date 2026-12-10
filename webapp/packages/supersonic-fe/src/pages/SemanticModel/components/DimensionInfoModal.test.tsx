@@ -1,4 +1,3 @@
-import React from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import DimensionInfoModal from './DimensionInfoModal';
@@ -55,7 +54,7 @@ const PRIMARY_KEY_DIMENSION = {
 
 let container: HTMLDivElement | null = null;
 // 避免在类型注解中引用导入绑定(umi 的 babel fallback 无法处理)
-let root: { unmount: () => void } | null = null;
+let root: { unmount: () => void; render: (node: any) => void } | null = null;
 
 const renderModal = async (dimensionItem?: any) => {
   container = document.createElement('div');
