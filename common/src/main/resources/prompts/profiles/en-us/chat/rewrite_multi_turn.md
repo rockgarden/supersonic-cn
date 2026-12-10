@@ -6,10 +6,10 @@ module: CHAT
 scope: AGENT_OVERRIDABLE
 defaultEnable: false
 profile: en-us
-revision: 1
+revision: 2
 variables:
   required: [current_question, current_schema, history_question, history_schema, history_sql]
-  optional: []
+  optional: [current_date]
   literals: []
 outputContract:
   type: PLAIN_TEXT
@@ -23,7 +23,9 @@ outputContract:
 2. ONLY when `#Current Question` is confirmed to be a history-dependent follow-up, rewrite it while preserving all relevant entities, metrics, dimensions, filter values, and date ranges without omitting or inventing conditions.
 3. When rewriting a follow-up, anchor the inherited subject entity and grouping granularity strictly to the columns actually used in `#History SQL` (`SELECT` / `GROUP BY` / `WHERE`). Unless `#Current Question` explicitly switches to a different entity, NEVER substitute another entity or be misled by fields in `#History Mapped Schema` that do not appear in `#History SQL`.
 4. When rewriting a follow-up, distinguish comparison follow-ups from replacement follow-ups: if `#Current Question` asks to compare with another period or segment (e.g., "compare with 2023 as well"), keep BOTH the baseline condition from `#History SQL` and the newly added condition; only replace the prior condition when the user explicitly asks to switch filters or periods.
-5. ONLY respond with the final question text—no explanations or extra text.
+5. [NEVER compute relative time from history year]: Relative time expressions in `#Current Question` (e.g., "last year", "this year", "last month", "yesterday", "today", "last N days/months") are ALWAYS anchored to `#Current Date`, NEVER to a year in `#History Question` or `#History SQL` (e.g., when `#Current Date` is in 2026 and history queried 2024, NEVER rewrite "last year" to 2023). Preserve the original relative time wording verbatim so downstream SQL generation resolves it accurately.
+6. ONLY respond with the final question text—no explanations or extra text.
+#Current Date: {{current_date}}
 #Current Question: {{current_question}}
 #Current Mapped Schema: {{current_schema}}
 #History Question: {{history_question}}

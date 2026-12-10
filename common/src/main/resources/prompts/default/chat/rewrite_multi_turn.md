@@ -6,10 +6,10 @@ module: CHAT
 scope: AGENT_OVERRIDABLE
 defaultEnable: false
 profile: default
-revision: 1
+revision: 2
 variables:
   required: [current_question, current_schema, history_question, history_schema, history_sql]
-  optional: []
+  optional: [current_date]
   literals: []
 outputContract:
   type: PLAIN_TEXT
@@ -27,8 +27,10 @@ outputContract:
 2. 仅当确认 `#Current Question` 是对历史问题的追问或存在指代省略时，才进行改写，并完整保留相关的实体、指标、维度、筛选值与时间范围，不要遗漏或臆造条件。
 3. 在追问改写时，继承的分析主体与分组实体必须严格以 `#History SQL` 中 `SELECT` / `GROUP BY` / `WHERE` 实际使用的维度和实体为准；除非 `#Current Question` 明确要求切换分析对象，否则严禁替换为其他实体，也不得被 `#History Mapped Schema` 中未在 `#History SQL` 出现的字段误导。
 4. 在追问改写时，准确区分“对比追问”与“替换追问”：若 `#Current Question` 表达与历史结果的对比（如“再对比一下2023年的数据”“和去年比呢”），必须同时保留 `#History SQL` 中的基准时间/对象与本轮新增的时间/对象，改写为两者对比；仅当用户明确要求切换条件（如“换成2023年”“只看2023年”）时，才用新条件替换旧条件。
-5. 仅输出最终问题文本，不要输出解释说明或多余前后缀。
+5. 【相对时间严禁按历史年份推算】：本轮问题中的相对时间表达（如“去年”“前年”“今年”“上个月”“本月”“昨天”“今天”“近N天/月/年”）始终以当前真实日期（`#Current Date`）为基准，**严禁以 `#History Question` 或 `#History SQL` 中的历史年份作为基准去加减推算**（例如当前日期在 2026 年、上一轮查询 2024 年时，本轮问“去年”绝不能改写为 2023 年）。改写时优先原样保留相对时间词（交由下游 SQL 解析结合当前日期换算）。
+6. 仅输出最终问题文本，不要输出解释说明或多余前后缀。
 
+#Current Date: {{current_date}}
 #Current Question: {{current_question}}
 #Current Mapped Schema: {{current_schema}}
 #History Question: {{history_question}}

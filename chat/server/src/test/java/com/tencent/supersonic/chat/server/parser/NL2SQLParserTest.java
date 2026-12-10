@@ -3534,4 +3534,117 @@ class NL2SQLParserTest {
             assertNull(parseContext.getRewrittenQueryText());
         }
     }
+
+    @Test
+    void isInvalidRelativeTimeYearShiftBlocksHistoryAnchoredYearAndAllowsValidRewrites() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 10);
+
+        // Standalone "去年" wrongly anchored to history year 2024 -> 2023 must be blocked
+        assertTrue(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "2023年访问超音数最多的用户是谁？", "去年访问超音数最多的用户是谁？", today));
+        // Comparison follow-up wrongly rewriting "去年" to 2023 must be blocked
+        assertTrue(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "对比2024年和2023年各部门访问次数", "和去年比呢", today));
+        // "今年" wrongly rewritten to 2024 must be blocked
+        assertTrue(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "2024年各部门访问次数", "今年呢？", today));
+        // English "last year" wrongly rewritten to 2023 must be blocked
+        assertTrue(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "Who visited most in 2023?", "Who visited most last year?", today));
+
+        // Valid rewrites preserving relative wording or resolving to true calendar year pass
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "2025年访问超音数最多的用户是谁？", "去年访问超音数最多的用户是谁？", today));
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "对比2024年和去年各部门访问次数", "和去年比呢", today));
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "对比2024年和2025年各部门访问次数", "和去年比呢", today));
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "2026年各部门访问次数", "今年呢？", today));
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "Who visited most in 2025?", "Who visited most last year?", today));
+        // YoY phrase "去年同期" relative to historical period is excluded from blocking
+        assertFalse(NL2SQLParser.isInvalidRelativeTimeYearShift(
+                "2023年5月销售额", "去年同期呢？", today));
+    }
+
+    @Test
+    void rewriteMultiTurnIfNeededRejectsHistoryAnchoredRelativeYearAndPassesCurrentDate() {
+        String histSql = "SELECT `部门`, SUM(`访问次数`) AS `访问次数` FROM `超音数数据集` "
+                + "WHERE `数据日期` >= '2024-01-01' AND `数据日期` <= '2024-12-31' "
+                + "GROUP BY `部门` ORDER BY `访问次数` DESC";
+        SemanticParseInfo lastParse = new SemanticParseInfo();
+        lastParse.setDataSet(SchemaElement.builder()
+                .id(1L).dataSetId(1L).name("超音数数据集").type(SchemaElementType.DATASET).build());
+        lastParse.getSqlInfo().setCorrectedS2SQL(histSql);
+
+        QueryResult histResult = new QueryResult();
+        histResult.setQueryState(QueryState.SUCCESS);
+        QueryResp lastQuery = new QueryResp();
+        lastQuery.setQueryText("2024年超音数各部门的访问次数排名");
+        lastQuery.setQueryResult(histResult);
+        lastQuery.setParseInfos(Collections.singletonList(lastParse));
+
+        ChatApp multiTurnApp = ChatApp.builder()
+                .enable(true)
+                .chatModelId(1)
+                .prompt(com.tencent.supersonic.common.prompt.PromptRegistry.getInstance()
+                        .getTemplate(NL2SQLParser.APP_KEY_MULTI_TURN))
+                .build();
+        Agent agent = new Agent();
+        agent.setId(1);
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_MULTI_TURN, multiTurnApp));
+
+        String original = "去年访问超音数最多的用户是谁？";
+        ChatParseReq req = ChatParseReq.builder()
+                .chatId(105)
+                .queryId(22L)
+                .queryText(original)
+                .build();
+        ParseContext parseContext = new ParseContext(req, new ChatParseResp(22L));
+        parseContext.setAgent(agent);
+
+        QueryNLReq queryNLReq = new QueryNLReq();
+        queryNLReq.setQueryText(original);
+        queryNLReq.setAgentEnabled(true);
+
+        ChatManageService chatManageService = mock(ChatManageService.class);
+        when(chatManageService.getChatQueries(105)).thenReturn(Collections.singletonList(lastQuery));
+
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        MapResp mapResp = new MapResp(original, new SchemaMapInfo());
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatModelConfig modelConfig = ChatModelConfig.builder()
+                .provider("OPEN_AI")
+                .baseUrl("http://localhost:8000/v1")
+                .modelName("test-model")
+                .apiKey("test-key")
+                .build();
+        ChatLanguageModel mockModel = mock(ChatLanguageModel.class);
+        ArgumentCaptor<UserMessage> promptCaptor = ArgumentCaptor.forClass(UserMessage.class);
+        // Simulate buggy model computing 2024 - 1 = 2023
+        when(mockModel.generate(promptCaptor.capture())).thenReturn(
+                Response.from(AiMessage.from("2023年访问超音数最多的用户是谁？")));
+
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<com.tencent.supersonic.headless.server.utils.ModelConfigHelper> cfgHelper =
+                        mockStatic(com.tencent.supersonic.headless.server.utils.ModelConfigHelper.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatManageService.class)).thenReturn(chatManageService);
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            cfgHelper.when(() -> com.tencent.supersonic.headless.server.utils.ModelConfigHelper
+                    .getChatModelConfig(multiTurnApp)).thenReturn(modelConfig);
+            provider.when(() -> ModelProvider.getChatModel(modelConfig)).thenReturn(mockModel);
+
+            String rewritten = parser.rewriteMultiTurnIfNeeded(parseContext, queryNLReq);
+
+            assertNull(rewritten, "Wrong history-anchored year rewrite (2023) must be rejected");
+            String renderedPrompt = promptCaptor.getValue().singleText();
+            assertTrue(renderedPrompt.contains("#Current Date: " + java.time.LocalDate.now()),
+                    "Prompt must include #Current Date");
+            assertTrue(renderedPrompt.contains("相对时间严禁按历史年份推算"),
+                    "Prompt must include relative-time grounding rule");
+        }
+    }
 }

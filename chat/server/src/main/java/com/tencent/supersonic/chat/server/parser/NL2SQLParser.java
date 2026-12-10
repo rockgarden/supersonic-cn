@@ -47,7 +47,6 @@ import com.tencent.supersonic.headless.server.utils.ModelConfigHelper;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.input.Prompt;
-import dev.langchain4j.model.input.PromptTemplate;
 import dev.langchain4j.model.output.Response;
 import com.tencent.supersonic.common.langchain4j.provider.ModelProvider;
 import org.springframework.beans.BeanUtils;
@@ -57,9 +56,11 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.tencent.supersonic.headless.chat.parser.ParserConfig.PARSER_EXEMPLAR_RECALL_NUMBER;
@@ -632,6 +633,8 @@ public class NL2SQLParser implements ChatQueryParser {
                 generateHistorySchemaPrompt(lastParseInfo.getElementMatches(), histSQL);
 
         Map<String, Object> variables = new HashMap<>();
+        LocalDate currentDate = LocalDate.now();
+        variables.put("current_date", currentDate.toString());
         variables.put("current_question", currentMapResult.getQueryText());
         variables.put("current_schema", curtMapStr);
         variables.put("history_question", historyQuestion);
@@ -662,6 +665,15 @@ public class NL2SQLParser implements ChatQueryParser {
             log.warn("REWRITE_MULTI_TURN rejected degenerate history echo: "
                             + "original={}, rewritten={}, history={}",
                     currentMapResult.getQueryText(), rewrittenQuery, historyQuestion);
+            return;
+        }
+        if (!unchanged && isInvalidRelativeTimeYearShift(
+                rewrittenQuery, currentMapResult.getQueryText(), currentDate)) {
+            PipelineTrace.attr("rewriteRejectedReason", "INVALID_RELATIVE_TIME_REWRITE");
+            PipelineTrace.summary("改写结果错误推算相对时间年份，已拦截并保留原问题");
+            log.warn("REWRITE_MULTI_TURN rejected invalid relative-time year shift: "
+                            + "original={}, rewritten={}, currentDate={}",
+                    currentMapResult.getQueryText(), rewrittenQuery, currentDate);
             return;
         }
         PipelineTrace.summary(unchanged
@@ -798,6 +810,8 @@ public class NL2SQLParser implements ChatQueryParser {
             String histMapStr =
                     generateHistorySchemaPrompt(lastParseInfo.getElementMatches(), histSQL);
             Map<String, Object> variables = new HashMap<>();
+            LocalDate currentDate = LocalDate.now();
+            variables.put("current_date", currentDate.toString());
             variables.put("current_question", currentMapResult.getQueryText());
             variables.put("current_schema", currMapStr);
             variables.put("history_question", historyQuestion);
@@ -826,6 +840,14 @@ public class NL2SQLParser implements ChatQueryParser {
                     log.warn("REWRITE_MULTI_TURN rejected degenerate history echo: "
                                     + "original={}, rewritten={}, history={}",
                             original, rewrittenQuery, historyQuestion);
+                    return null;
+                }
+                if (isInvalidRelativeTimeYearShift(rewrittenQuery, original, currentDate)) {
+                    PipelineTrace.attr("rewriteRejectedReason", "INVALID_RELATIVE_TIME_REWRITE");
+                    PipelineTrace.summary("改写结果错误推算相对时间年份，已拦截并保留原问题");
+                    log.warn("REWRITE_MULTI_TURN rejected invalid relative-time year shift: "
+                                    + "original={}, rewritten={}, currentDate={}",
+                            original, rewrittenQuery, currentDate);
                     return null;
                 }
                 PipelineTrace.summary("已改写: " + rewrittenQuery);
@@ -1576,6 +1598,55 @@ public class NL2SQLParser implements ChatQueryParser {
             copy.put(key, appCopy);
         });
         return copy;
+    }
+
+    private static final Pattern EXPLICIT_FOUR_DIGIT_YEAR_PATTERN =
+            Pattern.compile("(?<!\\d)(?:19|20)\\d{2}(?!\\d)");
+    private static final Pattern RELATIVE_THIS_YEAR_PATTERN =
+            Pattern.compile("(?i)(?:今年|本年|\\bthis\\s+year\\b)");
+    private static final Pattern RELATIVE_LAST_YEAR_PATTERN =
+            Pattern.compile("(?i)(?:(?<!同比)去年(?!同期)|\\blast\\s+year\\b)");
+    private static final Pattern RELATIVE_TWO_YEARS_AGO_PATTERN =
+            Pattern.compile("前年(?!同期)");
+
+    /**
+     * Guard against LLMs anchoring now-relative year words (今年/去年/前年/this year/last year)
+     * to a historical query's year (e.g., history=2024 + "去年" wrongly rewritten to "2023"
+     * when currentDate is in 2026). Allows preserving the relative phrase or resolving it to the
+     * actual calendar year relative to {@code currentDate}, and excludes YoY phrases like 去年同期.
+     */
+    static boolean isInvalidRelativeTimeYearShift(String rewrittenQuery, String originalQuestion,
+            LocalDate currentDate) {
+        if (StringUtils.isBlank(rewrittenQuery) || StringUtils.isBlank(originalQuestion)
+                || currentDate == null) {
+            return false;
+        }
+        if (EXPLICIT_FOUR_DIGIT_YEAR_PATTERN.matcher(originalQuestion).find()) {
+            return false;
+        }
+        int currentYear = currentDate.getYear();
+        if (violatesRelativeYearRule(originalQuestion, rewrittenQuery,
+                RELATIVE_THIS_YEAR_PATTERN, currentYear)) {
+            return true;
+        }
+        if (violatesRelativeYearRule(originalQuestion, rewrittenQuery,
+                RELATIVE_LAST_YEAR_PATTERN, currentYear - 1)) {
+            return true;
+        }
+        return violatesRelativeYearRule(originalQuestion, rewrittenQuery,
+                RELATIVE_TWO_YEARS_AGO_PATTERN, currentYear - 2);
+    }
+
+    private static boolean violatesRelativeYearRule(String originalQuestion, String rewrittenQuery,
+            Pattern relativePattern, int expectedYear) {
+        if (!relativePattern.matcher(originalQuestion).find()) {
+            return false;
+        }
+        if (relativePattern.matcher(rewrittenQuery).find()) {
+            return false;
+        }
+        Pattern expectedYearPattern = Pattern.compile("(?<!\\d)" + expectedYear + "(?!\\d)");
+        return !expectedYearPattern.matcher(rewrittenQuery).find();
     }
 
     static boolean isDegenerateHistoryEcho(String rewrittenQuery, String originalQuestion,
