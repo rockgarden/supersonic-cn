@@ -145,6 +145,12 @@ public class DefaultUserAdaptor implements UserAdaptor {
             updateLastLogin(userReq.getName());
             return token;
         } catch (Exception e) {
+            // 密码错误、用户不存在等业务异常直接透传，避免误报为加密错误
+            if (e instanceof RuntimeException && e.getMessage() != null
+                    && (e.getMessage().startsWith("password not correct")
+                        || e.getMessage().startsWith("user not exist"))) {
+                throw (RuntimeException) e;
+            }
             log.error("", e);
             throw new RuntimeException("password encrypt error, please try again");
         }
@@ -218,20 +224,19 @@ public class DefaultUserAdaptor implements UserAdaptor {
         if (userDO == null) {
             throw new RuntimeException("user not exist,please register");
         }
+        String password;
         try {
-            String password = AESEncryptionUtil.encrypt(userReq.getPassword(),
+            password = AESEncryptionUtil.encrypt(userReq.getPassword(),
                     AESEncryptionUtil.getBytesFromString(userDO.getSalt()));
-            if (userDO.getPassword().equals(password)) {
-                UserWithPassword user = UserWithPassword.get(userDO.getId(), userDO.getName(),
-                        userDO.getDisplayName(), userDO.getEmail(), userDO.getPassword(),
-                        userDO.getIsAdmin());
-                return user;
-            } else {
-                throw new RuntimeException("password not correct, please try again");
-            }
         } catch (Exception e) {
             throw new RuntimeException("password encrypt error, please try again");
         }
+        if (userDO.getPassword().equals(password)) {
+            return UserWithPassword.get(userDO.getId(), userDO.getName(),
+                    userDO.getDisplayName(), userDO.getEmail(), userDO.getPassword(),
+                    userDO.getIsAdmin());
+        }
+        throw new RuntimeException("password not correct, please try again");
     }
 
     @Override

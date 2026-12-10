@@ -2,7 +2,10 @@ import { forwardRef, useImperativeHandle } from 'react';
 import { Form, Input, message, Modal } from 'antd';
 import { useBoolean } from 'ahooks';
 import { changePassword } from '@/services/user';
+import CryptoJS from 'crypto-js';
 import { encryptPassword } from '@/utils/utils';
+
+const encryptKey: any = CryptoJS.enc.Utf8.parse('supersonic@2024');
 
 export interface IRef {
   open: () => void;
@@ -13,7 +16,6 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
   const [form] = Form.useForm();
   const [open, { setTrue: openModal, setFalse: closeModal }] = useBoolean(false);
   const [confirmLoading, { set: setConfirmLoading }] = useBoolean(false);
-  const encryptKey = 'supersonic@2024';
 
   useImperativeHandle(ref, () => ({
     open: () => {
