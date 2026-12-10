@@ -23,6 +23,7 @@ import com.tencent.supersonic.chat.server.pojo.ParseContext;
 import com.tencent.supersonic.chat.server.processor.execute.DataInterpretHelper;
 import com.tencent.supersonic.chat.server.processor.execute.DataInterpretProcessor;
 import com.tencent.supersonic.chat.server.processor.execute.ExecuteResultProcessor;
+import com.tencent.supersonic.chat.server.processor.execute.ExecutionFeedbackCorrector;
 import com.tencent.supersonic.chat.server.processor.parse.ParseResultProcessor;
 import com.tencent.supersonic.chat.server.service.*;
 import com.tencent.supersonic.chat.server.util.AgentPromptProfileResolver;
@@ -134,6 +135,8 @@ public class ChatQueryServiceImpl implements ChatQueryService {
     private AgentPromptProfileResolver agentPromptProfileResolver;
     @Autowired(required = false)
     private DebugTraceService debugTraceService;
+    @Autowired(required = false)
+    private ExecutionFeedbackCorrector executionFeedbackCorrector;
     @Autowired
     @Qualifier("chatExecutor")
     private ThreadPoolExecutor chatExecutor;
@@ -332,6 +335,10 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 }
                 final QueryResult activeResult = queryResult;
                 final Agent activeAgent = executeContext.getAgent();
+                if (executionFeedbackCorrector != null) {
+                    PipelineTrace.span("POST_PROCESS", "ExecutionFeedbackCorrector", "PROCESSOR",
+                            () -> executionFeedbackCorrector.tryHealPreInterpret(executeContext));
+                }
                 PipelineTrace.span("POST_PROCESS", "UnitCompletion", "PROCESSOR",
                         () -> completeQueryColumnUnits(activeResult, activeAgent));
                 for (ExecuteResultProcessor processor : executeResultProcessors) {
@@ -379,7 +386,7 @@ public class ChatQueryServiceImpl implements ChatQueryService {
                 PromptScopeContext.AUTO_PROFILE.equalsIgnoreCase(StringUtils.trimToEmpty(configured)));
     }
 
-    private void completeQueryColumnUnits(QueryResult queryResult, Agent agent) {
+    public void completeQueryColumnUnits(QueryResult queryResult, Agent agent) {
         if (queryResult == null || CollectionUtils.isEmpty(queryResult.getQueryColumns())) {
             return;
         }

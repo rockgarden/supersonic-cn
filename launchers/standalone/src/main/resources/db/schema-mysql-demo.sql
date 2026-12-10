@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS `s2_chat_app_config` (
     `chat_model_id` bigint,
     `enable` tinyint(1),
     `intercept` tinyint(1),
+    `result_correction_enabled` tinyint(1) DEFAULT NULL,
     `temperature` double DEFAULT NULL,
     `self_consistency_number` int DEFAULT NULL,
     `created_by` varchar(64) DEFAULT NULL,

@@ -307,7 +307,7 @@ public final class DataInterpretHelper {
         return null;
     }
 
-    private static String resolveCurrentDate(SemanticParseInfo parseInfo) {
+    static String resolveCurrentDate(SemanticParseInfo parseInfo) {
         String extracted = extractSideInfoTag(extractExemplarSideInfo(parseInfo), "CurrentDate");
         if (StringUtils.isNotBlank(extracted)) {
             return extracted;
@@ -315,7 +315,7 @@ public final class DataInterpretHelper {
         return java.time.LocalDate.now().toString();
     }
 
-    private static String resolveLatestDataTime(SemanticParseInfo parseInfo) {
+    static String resolveLatestDataTime(SemanticParseInfo parseInfo) {
         return extractSideInfoTag(extractExemplarSideInfo(parseInfo), "LatestDataTime");
     }
 
@@ -412,7 +412,9 @@ public final class DataInterpretHelper {
                 List<String> allNullCols = findAllNullMetricColumns(columns, rows);
                 if (!allNullCols.isEmpty()) {
                     hints.add("All values are NULL for column(s): "
-                            + String.join(", ", allNullCols) + ".");
+                            + String.join(", ", allNullCols)
+                            + ". NULL indicates no matching records/values were found; "
+                            + "do NOT report NULL as 0, and classify as STATUS: WARNING.");
                 }
             }
         }
@@ -534,7 +536,7 @@ public final class DataInterpretHelper {
         return "";
     }
 
-    private static List<String> findAllNullMetricColumns(List<QueryColumn> columns,
+    public static List<String> findAllNullMetricColumns(List<QueryColumn> columns,
             List<Map<String, Object>> rows) {
         List<String> allNull = new ArrayList<>();
         for (QueryColumn column : columns) {
@@ -560,7 +562,7 @@ public final class DataInterpretHelper {
         return allNull;
     }
 
-    private static String extractConditionHint(String sql, ExecuteContext executeContext) {
+    public static String extractConditionHint(String sql, ExecuteContext executeContext) {
         if (StringUtils.isNotBlank(sql)) {
             Matcher matcher = WHERE_CLAUSE_PATTERN.matcher(sql);
             if (matcher.find()) {

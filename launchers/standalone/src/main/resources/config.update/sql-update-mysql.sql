@@ -437,3 +437,6 @@ ALTER TABLE s2_chat_app_config ADD COLUMN `temperature` double DEFAULT NULL;
 
 --20261206
 ALTER TABLE s2_chat_app_config ADD COLUMN `self_consistency_number` int DEFAULT NULL;
+
+--20261209
+ALTER TABLE s2_chat_app_config ADD COLUMN `result_correction_enabled` tinyint(1) DEFAULT NULL;

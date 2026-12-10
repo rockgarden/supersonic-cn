@@ -204,6 +204,42 @@ public class ChatAppConfigServiceImplTest {
         assertEquals(HttpStatus.BAD_REQUEST, highEx.getStatusCode());
     }
 
+    @Test
+    public void saveDraftInsertsWhenResultCorrectionEnabledDiffersFromActive() {
+        ChatAppConfigDO active = version(1, "active", "prompt", 3L, true, true);
+        active.setResultCorrectionEnabled(null);
+        when(configMapper.selectOne(any())).thenReturn(null).thenReturn(active);
+
+        ChatAppVersionDraft enableDraft = draft();
+        enableDraft.setResultCorrectionEnabled(true);
+        ChatAppConfigDO savedEnabled = service.saveDraft(enableDraft, user);
+
+        assertEquals("draft", savedEnabled.getStatus());
+        assertEquals(Boolean.TRUE, savedEnabled.getResultCorrectionEnabled());
+        verify(configMapper).insert(Mockito.<ChatAppConfigDO>any());
+
+        // Switching from true -> false also creates a new draft
+        ChatAppConfigDO activeTrue = version(2, "active", "prompt", 3L, true, true);
+        activeTrue.setResultCorrectionEnabled(true);
+        when(configMapper.selectOne(any())).thenReturn(null).thenReturn(activeTrue);
+
+        ChatAppVersionDraft disableDraft = draft();
+        disableDraft.setVersion(3);
+        disableDraft.setResultCorrectionEnabled(false);
+        ChatAppConfigDO savedDisabled = service.saveDraft(disableDraft, user);
+        assertEquals("draft", savedDisabled.getStatus());
+        assertEquals(Boolean.FALSE, savedDisabled.getResultCorrectionEnabled());
+
+        // Same value (true == true) skips insert and returns active
+        when(configMapper.selectOne(any())).thenReturn(null).thenReturn(activeTrue);
+        ChatAppVersionDraft sameDraft = draft();
+        sameDraft.setVersion(4);
+        sameDraft.setResultCorrectionEnabled(true);
+        ChatAppConfigDO unchanged = service.saveDraft(sameDraft, user);
+        assertEquals("active", unchanged.getStatus());
+        assertEquals(Integer.valueOf(2), unchanged.getVersion());
+    }
+
     private ChatAppConfigDO version(int version, String status, String prompt, Long chatModelId,
             Boolean enable) {
         return version(version, status, prompt, chatModelId, enable, null);

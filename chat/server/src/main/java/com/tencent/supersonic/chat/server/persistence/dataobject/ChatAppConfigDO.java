@@ -30,6 +30,8 @@ public class ChatAppConfigDO {
 
     private Boolean intercept;
 
+    private Boolean resultCorrectionEnabled;
+
     private Double temperature;
 
     private Integer selfConsistencyNumber;

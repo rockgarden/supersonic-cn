@@ -50,6 +50,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class QueryPlannerTest {
@@ -1044,6 +1046,61 @@ class QueryPlannerTest {
             assertTrue(QueryPlanner.checkDecomposeNecessity(parser, parseContext, decomposeApp,
                     config, "2024年营收最高的公司是哪一家？超音数访问最多的部门是哪个？",
                     Arrays.asList(c1, c2)));
+        }
+    }
+
+    @Test
+    void collapsesSingleDatasetSingleSubQuestionBackToSingleStep() {
+        ChatModelConfig config = ChatModelConfig.builder()
+                .provider("OPEN_AI").baseUrl("http://localhost").modelName("gpt-test")
+                .timeOut(15L).build();
+        ChatApp plannerApp = ChatApp.builder().enable(true).chatModelId(1)
+                .chatModelConfig(config).build();
+        Agent agent = new Agent();
+        agent.setId(1);
+        agent.setToolConfig("{\"tools\":[{\"type\":\"DATASET\",\"dataSetIds\":[1]}]}");
+        agent.setChatAppConfig(Collections.singletonMap(NL2SQLParser.APP_KEY_QUERY_PLANNER, plannerApp));
+
+        ParseContext parseContext = new ParseContext(
+                ChatParseReq.builder().queryText("查询火星分部今年访问超音数的次数").build(),
+                new ChatParseResp(8L));
+        parseContext.setAgent(agent);
+        parseContext.setAgentEnabled(true);
+        parseContext.setCollectSubQuestions(true);
+
+        DataSetSchema s2Schema = new DataSetSchema();
+        s2Schema.setDataSet(SchemaElement.builder().id(1L).dataSetId(1L).name("超音数数据集").build());
+        DataSetCandidateInfo candidate = new DataSetCandidateInfo();
+        candidate.setDataSetId(1L);
+        candidate.setDataSetName("超音数数据集");
+        candidate.setScore(95.0);
+        candidate.setDataSetSchema(s2Schema);
+        MapResp mapResp = new MapResp("查询火星分部今年访问超音数的次数", new SchemaMapInfo(),
+                Collections.singletonList(candidate));
+        ChatLayerService chatLayerService = mock(ChatLayerService.class);
+        when(chatLayerService.map(any(QueryNLReq.class))).thenReturn(mapResp);
+
+        ChatLanguageModel model = mock(ChatLanguageModel.class);
+        when(model.generate(any(UserMessage.class)))
+                .thenReturn(Response.from(AiMessage.from(
+                        "{\"needs_decompose\": true, \"reason\": \"model overly cautious\"}")))
+                .thenReturn(Response.from(AiMessage.from(
+                        "[{\"id\":1,\"dataSetId\":1,\"rewrittenQuestion\":\"统计火星分部在今年期间访问超音数的次数\"}]")));
+
+        NL2SQLParser parser = new NL2SQLParser();
+        try (MockedStatic<ContextUtils> beans = mockStatic(ContextUtils.class);
+                MockedStatic<ModelProvider> provider = mockStatic(ModelProvider.class)) {
+            beans.when(() -> ContextUtils.getBean(ChatLayerService.class)).thenReturn(chatLayerService);
+            provider.when(() -> ModelProvider.getChatModel(any(ChatModelConfig.class)))
+                    .thenReturn(model);
+
+            boolean decomposed = QueryPlanner.executeDecomposition(parser, parseContext);
+
+            assertFalse(decomposed);
+            assertTrue(parseContext.isSingleStep());
+            assertNull(parseContext.getPlannedSubQuestions());
+            assertFalse(parseContext.getResponse().isDecompositionUncertain());
+            assertNull(parseContext.getDecompositionWarning());
         }
     }
 }

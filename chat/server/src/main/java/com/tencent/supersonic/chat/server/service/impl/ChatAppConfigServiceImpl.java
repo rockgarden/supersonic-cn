@@ -91,8 +91,8 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
         if (existing == null) {
             ChatAppConfigDO active = getActiveVersion(draft.getAgentId(), draft.getAppKey());
             if (isSameContent(draft.getPrompt(), toChatModelId(draft.getChatModelId()),
-                    draft.getEnable(), draft.getIntercept(), draft.getTemperature(),
-                    draft.getSelfConsistencyNumber(), active)) {
+                    draft.getEnable(), draft.getIntercept(), draft.getResultCorrectionEnabled(),
+                    draft.getTemperature(), draft.getSelfConsistencyNumber(), active)) {
                 return active;
             }
             existing = new ChatAppConfigDO();
@@ -107,6 +107,7 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
         existing.setChatModelId(toChatModelId(draft.getChatModelId()));
         existing.setEnable(draft.getEnable());
         existing.setIntercept(draft.getIntercept());
+        existing.setResultCorrectionEnabled(draft.getResultCorrectionEnabled());
         existing.setTemperature(draft.getTemperature());
         existing.setSelfConsistencyNumber(draft.getSelfConsistencyNumber());
         existing.setUpdatedAt(now);
@@ -158,8 +159,9 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
             return false;
         }
         if (!rollback && isSameContent(target.getPrompt(), target.getChatModelId(),
-                target.getEnable(), target.getIntercept(), target.getTemperature(),
-                target.getSelfConsistencyNumber(), getActiveVersion(agentId, appKey))) {
+                target.getEnable(), target.getIntercept(), target.getResultCorrectionEnabled(),
+                target.getTemperature(), target.getSelfConsistencyNumber(),
+                getActiveVersion(agentId, appKey))) {
             return false;
         }
         if (!DRAFT.equals(target.getStatus()) && !ARCHIVED.equals(target.getStatus())) {
@@ -182,12 +184,13 @@ public class ChatAppConfigServiceImpl implements ChatAppConfigService {
     }
 
     private boolean isSameContent(String prompt, Long chatModelId, Boolean enable,
-            Boolean intercept, Double temperature, Integer selfConsistencyNumber,
-            ChatAppConfigDO version) {
+            Boolean intercept, Boolean resultCorrectionEnabled, Double temperature,
+            Integer selfConsistencyNumber, ChatAppConfigDO version) {
         return version != null && Objects.equals(prompt, version.getPrompt())
                 && Objects.equals(chatModelId, version.getChatModelId())
                 && Objects.equals(enable, version.getEnable())
                 && Objects.equals(intercept, version.getIntercept())
+                && Objects.equals(resultCorrectionEnabled, version.getResultCorrectionEnabled())
                 && Objects.equals(temperature, version.getTemperature())
                 && Objects.equals(selfConsistencyNumber, version.getSelfConsistencyNumber());
     }

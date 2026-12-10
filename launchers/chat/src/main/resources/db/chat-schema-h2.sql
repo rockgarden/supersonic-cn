@@ -195,6 +195,7 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
     chat_model_id BIGINT,
     enable BOOLEAN,
     intercept BOOLEAN,
+    result_correction_enabled BOOLEAN,
     temperature DOUBLE,
     self_consistency_number INT,
     created_by VARCHAR(64),
@@ -207,5 +208,6 @@ CREATE TABLE IF NOT EXISTS s2_chat_app_config (
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS intercept BOOLEAN;
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS temperature DOUBLE;
 ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS self_consistency_number INT;
+ALTER TABLE s2_chat_app_config ADD COLUMN IF NOT EXISTS result_correction_enabled BOOLEAN;
 
 

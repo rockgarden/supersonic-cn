@@ -17,6 +17,7 @@ import com.tencent.supersonic.chat.server.pojo.ExecuteContext;
 import com.tencent.supersonic.chat.server.service.ChatContextService;
 import com.tencent.supersonic.chat.server.service.DebugTraceService;
 import com.tencent.supersonic.chat.server.service.MemoryService;
+import com.tencent.supersonic.chat.server.service.impl.ChatQueryServiceImpl;
 import com.tencent.supersonic.chat.server.util.ResultFormatter;
 import com.tencent.supersonic.common.langchain4j.provider.ModelProvider;
 import com.tencent.supersonic.common.pojo.ChatApp;
@@ -165,6 +166,23 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
             return;
         }
 
+        RenderedPrompt renderedPrompt = renderInterpretPrompt(executeContext, chatApp, question, sql);
+
+        Long queryId = executeContext.getRequest() != null
+                ? executeContext.getRequest().getQueryId() : null;
+        boolean useStreaming = executeContext.getRequest() != null
+                && executeContext.getRequest().isStreamingResult()
+                && queryId != null;
+
+        if (useStreaming) {
+            processStreaming(executeContext, chatApp, renderedPrompt, question, queryId);
+        } else {
+            processSync(executeContext, chatApp, renderedPrompt, question);
+        }
+    }
+
+    private RenderedPrompt renderInterpretPrompt(ExecuteContext executeContext, ChatApp chatApp,
+            String question, String sql) {
         String formattedData = DataInterpretHelper.formatDataForInterpret(
                 executeContext, ResultFormatter.DEFAULT_INTERPRET_MAX_ROWS);
         String schemaContext = DataInterpretHelper.buildSchemaContext(executeContext);
@@ -178,20 +196,28 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
         variable.put("schemaContext", schemaContext);
         variable.put("ruleHints", ruleHints);
 
-        RenderedPrompt renderedPrompt = PromptRegistry.getInstance()
+        return PromptRegistry.getInstance()
                 .render(APP_KEY, null, chatApp.getPrompt(), variable);
+    }
 
-        Long queryId = executeContext.getRequest() != null
-                ? executeContext.getRequest().getQueryId() : null;
-        boolean useStreaming = executeContext.getRequest() != null
-                && executeContext.getRequest().isStreamingResult()
-                && queryId != null;
-
-        if (useStreaming) {
-            processStreaming(executeContext, chatApp, renderedPrompt, question, queryId);
-        } else {
-            processSync(executeContext, chatApp, renderedPrompt, question);
+    private DataInterpretHelper.InterpretOutcome interpretOnceWithoutCorrection(
+            ExecuteContext probeContext, ChatApp chatApp) {
+        String probeQuestion = DataInterpretHelper.resolveQuestion(probeContext);
+        String probeSql = DataInterpretHelper.resolveSql(probeContext);
+        RenderedPrompt renderedPrompt =
+                renderInterpretPrompt(probeContext, chatApp, probeQuestion, probeSql);
+        Prompt prompt = renderedPrompt.toLangChainPrompt();
+        ChatLanguageModel chatLanguageModel = resolveChatLanguageModel(chatApp);
+        long startTime = System.currentTimeMillis();
+        Response<AiMessage> response = chatLanguageModel.generate(prompt.toUserMessage());
+        String rawAnswer = response != null && response.content() != null
+                ? response.content().text() : "";
+        KeyPipelineLogUtils.logTimedCall(keyPipelineLog, "DataInterpretProcessorVerify",
+                probeQuestion, renderedPrompt, rawAnswer, startTime);
+        if (StringUtils.isBlank(rawAnswer)) {
+            return null;
         }
+        return DataInterpretHelper.parseResponse(rawAnswer);
     }
 
     private void processSync(ExecuteContext executeContext, ChatApp chatApp,
@@ -215,7 +241,30 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
             PipelineTrace.summary("解读状态=" + outcome.getStatus()
                     + ", 相关性=" + outcome.getRelevance());
             if (DataInterpretHelper.STATUS_MISMATCH.equals(outcome.getStatus())) {
-                handleMismatchProtection(executeContext, outcome);
+                ExecutionFeedbackCorrector corrector = resolveExecutionFeedbackCorrector();
+                ExecutionFeedbackCorrector.CorrectionResult correction = corrector == null
+                        ? null
+                        : PipelineTrace.span("POST_PROCESS", "RESULT_FEEDBACK_CORRECTING",
+                                "PROCESSOR", () -> corrector.tryCorrectOnMismatch(
+                                        executeContext, outcome,
+                                        probeCtx -> interpretOnceWithoutCorrection(
+                                                probeCtx, chatApp)));
+                if (correction != null && correction.isAdopted()
+                        && correction.getVerifiedOutcome() != null) {
+                    queryResult.setAggregateInfo(null);
+                    reapplyUnitCompletion(queryResult, executeContext.getAgent());
+                    applyOutcome(queryResult, correction.getVerifiedOutcome());
+                    queryResult.setInterpretStreaming(false);
+                    PipelineTrace.attr("mismatchCorrected", true);
+                    PipelineTrace.attr("interpretStatus",
+                            correction.getVerifiedOutcome().getStatus());
+                    PipelineTrace.attr("interpretRelevance",
+                            correction.getVerifiedOutcome().getRelevance());
+                    PipelineTrace.summary("MISMATCH 经执行反馈修正后收敛为 "
+                            + correction.getVerifiedOutcome().getStatus());
+                } else {
+                    handleMismatchProtection(executeContext, outcome);
+                }
             }
         }
     }
@@ -459,5 +508,24 @@ public class DataInterpretProcessor implements ExecuteResultProcessor {
 
     protected ChatQueryRepository resolveChatQueryRepository() {
         return ContextUtils.getBean(ChatQueryRepository.class);
+    }
+
+    protected ExecutionFeedbackCorrector resolveExecutionFeedbackCorrector() {
+        try {
+            return ContextUtils.getBean(ExecutionFeedbackCorrector.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    protected void reapplyUnitCompletion(QueryResult queryResult, Agent agent) {
+        try {
+            ChatQueryServiceImpl chatQueryService = ContextUtils.getBean(ChatQueryServiceImpl.class);
+            if (chatQueryService != null) {
+                chatQueryService.completeQueryColumnUnits(queryResult, agent);
+            }
+        } catch (Exception e) {
+            log.debug("Skip unit completion after P1 result correction: {}", e.getMessage());
+        }
     }
 }
