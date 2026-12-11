@@ -34,7 +34,7 @@ const MDatePicker: React.FC<Props> = ({
   showCurrentDataRangeString = true,
   onDateRangeChange,
   onDateRangeTypeChange,
-}: any) => {
+}) => {
   const dynamicDateRef = useRef<any>({});
 
   const getDynamicDefaultConfig = (dateRangeType: DateRangeType) => {
@@ -84,7 +84,7 @@ const MDatePicker: React.FC<Props> = ({
   const [latestDateMap] = useState<LatestDateMap>({
     maxPartition: dayjs().format('YYYY-MM-DD'),
   });
-  const [dateRangesParams] = useState(() => {
+  const [dateRangesParams] = useState<any>(() => {
     return initialValues ? generatorDateRangesParams(initialValues) : {};
   });
 
@@ -105,7 +105,7 @@ const MDatePicker: React.FC<Props> = ({
     initialValues?.dateSettingType || DateSettingType.STATIC,
   );
   const [currentDateRange, setCurrentDateRange] = useState<string[]>(() => {
-    return dateRangesParams.dateRange || [];
+    return (dateRangesParams.dateRange as string[]) || [];
   });
   const [selectedDateRangeString, setSelectedDateRangeString] = useState(() => {
     return getSelectedDateRangeString();
@@ -194,7 +194,7 @@ const MDatePicker: React.FC<Props> = ({
     }
     setDynamicParams({ ...dateParamsConfig.dynamicParams });
     setStaticParams({ ...dateParamsConfig.staticParams });
-    onDateRangeChange(value, dateParamsConfig);
+    onDateRangeChange(Array.isArray(value) ? value : [], dateParamsConfig);
   };
   const getDateRangeStringShow = (dateRange: string[]) => {
     if (currentDateSettingType === DateSettingType.DYNAMIC) {
@@ -226,10 +226,10 @@ const MDatePicker: React.FC<Props> = ({
     return '';
   };
   const [dateRangeStringShow, setDateRangeStringShow] = useState(() => {
-    return getDateRangeStringShow(dateRangesParams.dateRange);
+    return getDateRangeStringShow((dateRangesParams.dateRange as string[]) || []);
   });
 
-  const initDefaultDynamicData = ({ latestDateMap }: any) => {
+  const initDefaultDynamicData = ({ latestDateMap }: { latestDateMap: LatestDateMap }) => {
     if (!initialValues) {
       const defaultConfig = getDynamicDefaultConfig(dateRangeType);
       const { maxPartition } = latestDateMap;
@@ -248,7 +248,7 @@ const MDatePicker: React.FC<Props> = ({
 
   useEffect(() => {
     const { dateRange } = dateRangesParams;
-    setDateRangeStringShow(getDateRangeStringShow(dateRange));
+    setDateRangeStringShow(getDateRangeStringShow((dateRange as string[]) || []));
   }, [dateRangesParams]);
 
   const content = (

@@ -2,12 +2,9 @@ import React, { useEffect } from 'react';
 import { Form, Input, message, Modal, Select } from 'antd';
 import { addUser, updateUser } from '@/services/user';
 import type { UserItem } from '@/services/user';
-import CryptoJS from 'crypto-js';
 import { encryptPassword } from '@/utils/utils';
 
 const FormItem = Form.Item;
-
-const encryptKey: any = CryptoJS.enc.Utf8.parse('supersonic@2024');
 
 interface Props {
   open: boolean;
@@ -52,7 +49,7 @@ const UserModal: React.FC<Props> = ({ open, currentUser, onCancel, onSubmit }) =
     } else {
       const { code, msg } = await addUser({
         name: values.name,
-        password: encryptPassword(values.password, encryptKey),
+        password: encryptPassword(values.password),
         displayName: values.displayName,
         email: values.email,
       });

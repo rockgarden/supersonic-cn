@@ -24,6 +24,15 @@ const authHeaderInterceptor = (url: string, options: RequestOptionsInit) => {
     headers.Authorization = `Bearer ${token}`;
     headers.auth = `Bearer ${token}`;
     localStorage.setItem(TOKEN_KEY, token);
+
+    // Clear token from URL after reading to prevent leakage via referrer/history
+    if (typeof rawToken === 'string') {
+      const searchParams = new URLSearchParams(window.location.search);
+      searchParams.delete(TOKEN_KEY);
+      const newSearch = searchParams.toString();
+      const newUrl = window.location.pathname + (newSearch ? `?${newSearch}` : '') + window.location.hash;
+      window.history.replaceState({}, '', newUrl);
+    }
   }
 
   return {

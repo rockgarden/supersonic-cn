@@ -495,11 +495,12 @@ export const objToArray = (_obj: ObjToArrayParams, keyType: string = 'string') =
   });
 };
 
-export const encryptKey = CryptoJS.enc.Hex.parse(
-  '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-);
+// Unified encryption key for password encryption
+// Note: This is a frontend-only symmetric key for obfuscation, not true security
+// For production, consider using HTTPS + server-side hashing (bcrypt) instead
+export const encryptKey = CryptoJS.enc.Utf8.parse('supersonic@2024');
 
-export const encryptPassword = (password: string, key?: string) => {
+export const encryptPassword = (password: string, key?: any) => {
   if (!password) {
     return password;
   }

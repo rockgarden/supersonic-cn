@@ -25,7 +25,7 @@ const StaticDate: React.FC<Props> = ({
   dateRangeTypeProps,
   currentDateSettingType = DateSettingType.STATIC,
   onDateRangeChange,
-}: any) => {
+}) => {
   const [latestDateMap] = useState<any>({
     maxPartition: dayjs().format('YYYY-MM-DD'),
   });
@@ -55,7 +55,7 @@ const StaticDate: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (currentDateSettingType === DateSettingType.STATIC) {
+    if (currentDateSettingType === DateSettingType.STATIC && dateRangeTypeProps) {
       handleDateRangeTypePropsChange(dateRangeTypeProps);
     }
     setPickerType(DateRangeTypeToPickerMap[dateRangeTypeProps as DateRangeType]);

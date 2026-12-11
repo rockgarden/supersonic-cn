@@ -2,10 +2,7 @@ import { forwardRef, useImperativeHandle } from 'react';
 import { Form, Input, message, Modal } from 'antd';
 import { useBoolean } from 'ahooks';
 import { changePassword } from '@/services/user';
-import CryptoJS from 'crypto-js';
 import { encryptPassword } from '@/utils/utils';
-
-const encryptKey: any = CryptoJS.enc.Utf8.parse('supersonic@2024');
 
 export interface IRef {
   open: () => void;
@@ -34,8 +31,8 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
       setConfirmLoading(true);
       // Call API to change password
       const res = await changePassword({
-        oldPassword: encryptPassword(values.oldPassword, encryptKey),
-        newPassword: encryptPassword(values.newPassword, encryptKey),
+        oldPassword: encryptPassword(values.oldPassword),
+        newPassword: encryptPassword(values.newPassword),
       });
 
       if (res && res.code !== 200) {

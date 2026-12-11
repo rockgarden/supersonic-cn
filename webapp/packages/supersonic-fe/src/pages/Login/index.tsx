@@ -13,11 +13,9 @@ import { postUserLogin, userRegister } from './services';
 import { AUTH_TOKEN_KEY } from '@/common/constants';
 import { queryCurrentUser } from '@/services/user';
 import { history, useModel } from '@umijs/max';
-import CryptoJS from 'crypto-js';
 import { encryptPassword } from '@/utils/utils';
 
 const { Item } = Form;
-const encryptKey: any = CryptoJS.enc.Utf8.parse('supersonic@2024');
 const LoginPage: React.FC = () => {
   const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);
   const [form] = useForm();
@@ -50,12 +48,12 @@ const LoginPage: React.FC = () => {
   const handleLogin = async () => {
     const { validateFields } = form;
     const content = await validateFields();
-    await loginDone({ ...content, password: encryptPassword(content.password, encryptKey) });
+    await loginDone({ ...content, password: encryptPassword(content.password) });
   };
 
   // 处理注册弹窗确定按钮
   const handleRegister = async (values: RegisterFormDetail) => {
-    const enCodeValues = { ...values, password: encryptPassword(values.password, encryptKey) };
+    const enCodeValues = { ...values, password: encryptPassword(values.password) };
     const { code, msg } = await userRegister(enCodeValues);
     if (code === 200) {
       message.success('注册成功');

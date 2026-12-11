@@ -24,7 +24,7 @@ export interface IRef {
   close: () => void;
 }
 
-const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
+const AccessTokensModal = forwardRef<IRef>((_, ref) => {
   const [open, { setTrue: openModal, setFalse: closeModal }] = useBoolean(false);
   const [dataSource, setDataSource] = useState<readonly DataSourceType[]>([]);
 
@@ -188,4 +188,4 @@ const ChangePasswordModal = forwardRef<IRef>((_, ref) => {
   );
 });
 
-export default ChangePasswordModal;
+export default AccessTokensModal;

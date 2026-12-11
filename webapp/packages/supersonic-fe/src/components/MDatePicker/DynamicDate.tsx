@@ -275,8 +275,8 @@ const DynamicDate = forwardRef(
 
     const getDatePeriodTypeOptions = (dateRangeType: DateRangeType) => {
       const list = objToList(datePeriodTypeMap);
-      const optionList = list.reduce((result: any[], { value, label }: any) => {
-        const isDisabled = isDisabledDatePeriodTypeOption(value, dateRangeType);
+      const optionList = list.reduce((result: any[], { value, label }: { value: string; label: string }) => {
+        const isDisabled = isDisabledDatePeriodTypeOption(value as DatePeriodType, dateRangeType);
         if (isDisabled) {
           return result;
         }
