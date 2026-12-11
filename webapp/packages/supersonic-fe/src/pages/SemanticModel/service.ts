@@ -1,5 +1,5 @@
 import request from 'umi-request';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import { DateRangeType } from '@/components/MDatePicker/type';
 import { IDataSource } from './data';
 
@@ -557,7 +557,7 @@ export function searchKnowledgeConfigQuery(data: any): Promise<any> {
 }
 
 const downloadStruct = (blob: Blob) => {
-  const fieldName = `supersonic_${moment().format('YYYYMMDDhhmmss')}.xlsx`;
+  const fieldName = `supersonic_${dayjs().format('YYYYMMDDhhmmss')}.xlsx`;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([blob]));
   link.download = fieldName;

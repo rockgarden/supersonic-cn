@@ -1,6 +1,6 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { Button, Popconfirm, Switch, Table } from 'antd';
-import moment from 'moment';
+import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import styles from './style.less';
 import { AgentType } from './type';
@@ -86,7 +86,7 @@ const AgentsSection: React.FC<Props> = ({
       dataIndex: 'updatedAt',
       key: 'updatedAt',
       render: (value: string) => {
-        return moment(value).format('YYYY-MM-DD HH:mm:ss');
+        return dayjs(value).format('YYYY-MM-DD HH:mm:ss');
       },
     },
     {

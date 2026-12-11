@@ -1,5 +1,20 @@
-import moment from 'moment';
-import type { Moment } from 'moment';
+﻿import dayjs from 'dayjs';
+import type { Dayjs } from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import weekday from 'dayjs/plugin/weekday';
+import weekOfYear from 'dayjs/plugin/weekOfYear';
+import isoWeek from 'dayjs/plugin/isoWeek';
+import weekYear from 'dayjs/plugin/weekYear';
+import advancedFormat from 'dayjs/plugin/advancedFormat';
+import 'dayjs/locale/zh-cn';
+
+dayjs.extend(utc);
+dayjs.extend(weekday);
+dayjs.extend(weekOfYear);
+dayjs.extend(isoWeek);
+dayjs.extend(weekYear);
+dayjs.extend(advancedFormat);
+dayjs.locale('zh-cn');
 import { DateMode, DateRangeType, DateRangePicker, DateRangeTypeToPickerMap } from './type';
 import {
   DatePeriodType,
@@ -196,62 +211,62 @@ const getLastTypeDateRange = ({
   switch (periodType) {
     case DatePeriodType.DAY: {
       // 如果选取了包含今天，则放弃使用标签最新更新时间；
-      const periodTypeMoment = includesCurrentPeriod
+      const periodTypeDayjs = includesCurrentPeriod
         ? undefined
         : latestDateMap?.maxPartition || undefined;
       let subtractData = {
         startDateNumber,
         endDateNumber,
       };
-      if (periodTypeMoment) {
+      if (periodTypeDayjs) {
         // 在使用标签最新更新时间时，需包含最新的时间日期，并重置计算时间区段
         subtractData = computedSubtractDateRange(number, true);
       }
       return [
-        moment(periodTypeMoment).subtract(subtractData.startDateNumber, 'days').startOf('days'),
-        moment(periodTypeMoment).subtract(subtractData.endDateNumber, 'days').endOf('days'),
+        dayjs(periodTypeDayjs).subtract(subtractData.startDateNumber, 'days').startOf('days'),
+        dayjs(periodTypeDayjs).subtract(subtractData.endDateNumber, 'days').endOf('days'),
       ];
     }
     case DatePeriodType.WEEK: {
       // 如果选取了包含今天，则放弃使用标签最新更新时间；
-      const periodTypeMoment = includesCurrentPeriod
+      const periodTypeDayjs = includesCurrentPeriod
         ? undefined
         : latestDateMap?.maxPartition || undefined;
       let subtractData = {
         startDateNumber,
         endDateNumber,
       };
-      if (periodTypeMoment) {
+      if (periodTypeDayjs) {
         // 在使用标签最新更新时间时，需包含最新的时间日期，并重置计算时间区段
         subtractData = computedSubtractDateRange(number, true);
       }
       return [
-        moment(periodTypeMoment).subtract(subtractData.startDateNumber, 'week').startOf('week'),
-        moment(periodTypeMoment).subtract(subtractData.endDateNumber, 'week').endOf('week'),
+        dayjs(periodTypeDayjs).subtract(subtractData.startDateNumber, 'week').startOf('week'),
+        dayjs(periodTypeDayjs).subtract(subtractData.endDateNumber, 'week').endOf('week'),
       ];
     }
     case DatePeriodType.MONTH: {
       // 如果选取了包含今天，则放弃使用标签最新更新时间；
-      const periodTypeMoment = includesCurrentPeriod
+      const periodTypeDayjs = includesCurrentPeriod
         ? undefined
         : latestDateMap?.maxPartition || undefined;
       let subtractData = {
         startDateNumber,
         endDateNumber,
       };
-      if (periodTypeMoment) {
+      if (periodTypeDayjs) {
         // 在使用标签最新更新时间时，需包含最新的时间日期，并重置计算时间区段
         subtractData = computedSubtractDateRange(number, true);
       }
       return [
-        moment(periodTypeMoment).subtract(subtractData.startDateNumber, 'month').startOf('month'),
-        moment(periodTypeMoment).subtract(subtractData.endDateNumber, 'month').endOf('month'),
+        dayjs(periodTypeDayjs).subtract(subtractData.startDateNumber, 'month').startOf('month'),
+        dayjs(periodTypeDayjs).subtract(subtractData.endDateNumber, 'month').endOf('month'),
       ];
     }
     case DatePeriodType.YEAR:
       return [
-        moment().subtract(startDateNumber, 'year').startOf('year'),
-        moment().subtract(endDateNumber, 'year').endOf('year'),
+        dayjs().subtract(startDateNumber, 'year').startOf('year'),
+        dayjs().subtract(endDateNumber, 'year').endOf('year'),
       ];
     default:
       return [];
@@ -269,23 +284,23 @@ const getHistoryTypeDateRange = ({
   switch (periodType) {
     case DatePeriodType.DAY:
       return [
-        moment().subtract(dateNumber, 'days').startOf('days'),
-        moment().subtract(dateNumber, 'days').endOf('days'),
+        dayjs().subtract(dateNumber, 'days').startOf('days'),
+        dayjs().subtract(dateNumber, 'days').endOf('days'),
       ];
     case DatePeriodType.WEEK:
       return [
-        moment().subtract(dateNumber, 'week').startOf('week'),
-        moment().subtract(dateNumber, 'week').endOf('week'),
+        dayjs().subtract(dateNumber, 'week').startOf('week'),
+        dayjs().subtract(dateNumber, 'week').endOf('week'),
       ];
     case DatePeriodType.MONTH:
       return [
-        moment().subtract(dateNumber, 'month').startOf('month'),
-        moment().subtract(dateNumber, 'month').endOf('month'),
+        dayjs().subtract(dateNumber, 'month').startOf('month'),
+        dayjs().subtract(dateNumber, 'month').endOf('month'),
       ];
     case DatePeriodType.YEAR:
       return [
-        moment().subtract(dateNumber, 'year').startOf('year'),
-        moment().subtract(dateNumber, 'year').endOf('year'),
+        dayjs().subtract(dateNumber, 'year').startOf('year'),
+        dayjs().subtract(dateNumber, 'year').endOf('year'),
       ];
     default:
       return [];
@@ -298,59 +313,59 @@ const getFromDatePeriodTypeDateRange = ({
 }) => {
   switch (perPeriodType) {
     case PerDatePeriodType.PERDAY:
-      return [moment().startOf('days'), moment()];
+      return [dayjs().startOf('days'), dayjs()];
     case PerDatePeriodType.PERWEEK:
-      return [moment().startOf('week'), moment()];
+      return [dayjs().startOf('week'), dayjs()];
     case PerDatePeriodType.PERMONTH:
-      return [moment().startOf('month'), moment()];
+      return [dayjs().startOf('month'), dayjs()];
     case PerDatePeriodType.PERYEAR:
-      return [moment().startOf('year'), moment()];
+      return [dayjs().startOf('year'), dayjs()];
     default:
       return [];
   }
 };
 const getFromDateTypeDateRange = ({ date }: { date: string }) => {
-  return [moment(date), moment()];
+  return [dayjs(date), dayjs()];
 };
 
 export const getLastestTypeDateRange = (latestDate: string) => {
   if (latestDate) {
-    return [moment(latestDate), moment(latestDate)];
+    return [dayjs(latestDate), dayjs(latestDate)];
   }
   console.warn('最新标签更新日期不存在');
-  return [moment().subtract(1, 'week'), moment().subtract(1, 'week')];
+  return [dayjs().subtract(1, 'week'), dayjs().subtract(1, 'week')];
 };
 
 export const shortCutDateRangeMap = {
   // latest: (latestDate?: string) => {
   //   if (latestDate) {
-  //     return [moment(latestDate), moment(latestDate)];
+  //     return [dayjs(latestDate), dayjs(latestDate)];
   //   }
-  //   return [moment(), moment()];
+  //   return [dayjs(), dayjs()];
   // },
   // yesterday: () => {
-  //   return [moment().subtract(1, 'days'), moment().subtract(1, 'days')];
+  //   return [dayjs().subtract(1, 'days'), dayjs().subtract(1, 'days')];
   // },
   // last3Days: () => {
-  //   return [moment().subtract(3, 'days'), moment()];
+  //   return [dayjs().subtract(3, 'days'), dayjs()];
   // },
   // last7Days: () => {
-  //   return [moment().subtract(7, 'days'), moment()];
+  //   return [dayjs().subtract(7, 'days'), dayjs()];
   // },
   // last30Days: () => {
-  //   return [moment().subtract(30, 'days'), moment()];
+  //   return [dayjs().subtract(30, 'days'), dayjs()];
   // },
   // today: () => {
-  //   return [moment(), moment()];
+  //   return [dayjs(), dayjs()];
   // },
   // thisWeek: () => {
-  //   return [moment().startOf('week'), moment().endOf('week')];
+  //   return [dayjs().startOf('week'), dayjs().endOf('week')];
   // },
   // thisMonth: () => {
-  //   return [moment().startOf('month'), moment().endOf('month')];
+  //   return [dayjs().startOf('month'), dayjs().endOf('month')];
   // },
   // thisYear: () => {
-  //   return [moment().startOf('year'), moment().endOf('year')];
+  //   return [dayjs().startOf('year'), dayjs().endOf('year')];
   // },
   [DynamicAdvancedConfigType.LATEST]: getLastestTypeDateRange,
   [DynamicAdvancedConfigType.LAST]: getLastTypeDateRange,
@@ -359,7 +374,7 @@ export const shortCutDateRangeMap = {
   [DynamicAdvancedConfigType.FROM_DATE]: getFromDateTypeDateRange,
 };
 
-export const formatDateRangeString = (dateRange: Moment[]) => {
+export const formatDateRangeString = (dateRange: Dayjs[]) => {
   if (dateRange && Array.isArray(dateRange)) {
     return dateRange.map((item) => {
       return item?.format?.('YYYY-MM-DD') || '';
@@ -386,15 +401,15 @@ export const parseDynamicDateParamsToStaticDateParams = (
     dateMode: DateMode.RANGE,
     dateRangeType: dateRangeType || DateRangeType.DAY,
   };
-  let dateMomentRange: Moment[] = [];
+  let dateDayjsRange: Dayjs[] = [];
   switch (dynamicAdvancedConfigType) {
     case DynamicAdvancedConfigType.LATEST: {
       const latestDate = latestDateMap?.maxPartition;
-      dateMomentRange = getLastestTypeDateRange(latestDate);
+      dateDayjsRange = getLastestTypeDateRange(latestDate);
       break;
     }
     case DynamicAdvancedConfigType.LAST: {
-      dateMomentRange = getLastTypeDateRange({
+      dateDayjsRange = getLastTypeDateRange({
         number,
         periodType,
         latestDateMap,
@@ -403,21 +418,21 @@ export const parseDynamicDateParamsToStaticDateParams = (
       break;
     }
     case DynamicAdvancedConfigType.HISTORY: {
-      dateMomentRange = getHistoryTypeDateRange({ number, periodType });
+      dateDayjsRange = getHistoryTypeDateRange({ number, periodType });
       break;
     }
     case DynamicAdvancedConfigType.FROM_DATE_PERIOD:
-      dateMomentRange = getFromDatePeriodTypeDateRange({ perPeriodType });
+      dateDayjsRange = getFromDatePeriodTypeDateRange({ perPeriodType });
       break;
     case DynamicAdvancedConfigType.FROM_DATE:
-      dateMomentRange = getFromDateTypeDateRange({ date });
+      dateDayjsRange = getFromDateTypeDateRange({ date });
       break;
     default:
       break;
   }
   return {
     ...staticParams,
-    dateRange: formatDateRangeString(dateMomentRange),
+    dateRange: formatDateRangeString(dateDayjsRange),
   };
 };
 
@@ -440,18 +455,18 @@ export const getDynamicDateRangeStringByParams = (
   latestDateMap: LatestDateMap,
 ) => {
   const { number, periodType, includesCurrentPeriod, perPeriodType, date } = params;
-  let dateRangeMoment: any[] = [];
+  let dateRangeDayjs: any[] = [];
   let dateRangeStringDesc = '';
   switch (type) {
     case DynamicAdvancedConfigType.LATEST: {
       const latestDate = latestDateMap.maxPartition;
       dateRangeStringDesc = LATEST_TEXT;
-      dateRangeMoment = shortCutDateRangeMap[DynamicAdvancedConfigType.LATEST](latestDate);
+      dateRangeDayjs = shortCutDateRangeMap[DynamicAdvancedConfigType.LATEST](latestDate);
       break;
     }
 
     case DynamicAdvancedConfigType.LAST:
-      dateRangeMoment = shortCutDateRangeMap[DynamicAdvancedConfigType.LAST]({
+      dateRangeDayjs = shortCutDateRangeMap[DynamicAdvancedConfigType.LAST]({
         number,
         periodType,
         latestDateMap,
@@ -462,30 +477,30 @@ export const getDynamicDateRangeStringByParams = (
         `${includesCurrentPeriod ? `(包含${datePeriodTypeWordingMap[periodType as DatePeriodType]})` : ''}`;
       break;
     case DynamicAdvancedConfigType.HISTORY:
-      dateRangeMoment = shortCutDateRangeMap[DynamicAdvancedConfigType.HISTORY]({
+      dateRangeDayjs = shortCutDateRangeMap[DynamicAdvancedConfigType.HISTORY]({
         number,
         periodType,
       });
       dateRangeStringDesc = `过去第${number}${datePeriodTypeMap[periodType as DatePeriodType]}`;
       break;
     case DynamicAdvancedConfigType.FROM_DATE_PERIOD:
-      dateRangeMoment = shortCutDateRangeMap[DynamicAdvancedConfigType.FROM_DATE_PERIOD]({
+      dateRangeDayjs = shortCutDateRangeMap[DynamicAdvancedConfigType.FROM_DATE_PERIOD]({
         perPeriodType,
       });
       dateRangeStringDesc = `自从${perDatePeriodTypeMap[perPeriodType as PerDatePeriodType]}00:00:00至此刻`;
       break;
     case DynamicAdvancedConfigType.FROM_DATE:
-      dateRangeMoment = shortCutDateRangeMap[DynamicAdvancedConfigType.FROM_DATE]({
+      dateRangeDayjs = shortCutDateRangeMap[DynamicAdvancedConfigType.FROM_DATE]({
         date,
       });
       dateRangeStringDesc = `${date}至此刻`;
       break;
     default:
-      dateRangeMoment = [];
+      dateRangeDayjs = [];
       dateRangeStringDesc = '';
   }
   return {
-    dateRangeString: formatDateRangeString(dateRangeMoment),
+    dateRangeString: formatDateRangeString(dateRangeDayjs),
     dateRangeStringDesc,
   };
 };
@@ -506,7 +521,7 @@ export function getDateStrings({
     dateRange = [dateRange];
   }
   const picker = DateRangeTypeToPickerMap[dateRangeType];
-  const dateStrings = dateRange.map((date: Moment, index: number) => {
+  const dateStrings = dateRange.map((date: Dayjs, index: number) => {
     switch (picker) {
       case DateRangePicker.DATE:
         if (latestDateMap?.maxPartition && !isDateRangeChange) {
@@ -547,13 +562,13 @@ export function getDateStrings({
 }
 
 export const getWeekDateRangeString = (startTime: string, endTime: string) => {
-  const startTimeWeekNumber = moment(startTime).format('w');
-  const endTimeWeekNumber = moment(endTime).format('w');
+  const startTimeWeekNumber = dayjs(startTime).format('w');
+  const endTimeWeekNumber = dayjs(endTime).format('w');
   return `${startTime}(${startTimeWeekNumber}周)至${endTime}(${endTimeWeekNumber}周)`;
 };
 
 export const getMonthDateRangeString = (startTime: string, endTime: string) => {
-  const startTimeMonth = moment(startTime).format('YYYY-MM');
-  const endTimeMonth = moment(endTime).format('YYYY-MM');
+  const startTimeMonth = dayjs(startTime).format('YYYY-MM');
+  const endTimeMonth = dayjs(endTime).format('YYYY-MM');
   return `${startTimeMonth}至${endTimeMonth}`;
 };
